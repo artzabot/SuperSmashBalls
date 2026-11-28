@@ -40,6 +40,8 @@ var _fields: CanvasLayer
 var _nick: LineEdit
 var _code: LineEdit
 var _url: LineEdit
+var _paste_into: LineEdit             # campo que vai receber o texto colado
+var _paste_cb: Variant                # navegador: resposta da área de transferência
 var _pending := ""                   # ação a fazer quando o servidor responder
 var _opened_frame := -1
 var _anim := 0.0
@@ -88,7 +90,7 @@ func _ready() -> void:
 	_fields.layer = 2
 	add_child(_fields)
 	_nick = _field(Rect2(798, 196, 364, 46), "Seu apelido", 14, 24)
-	_url = _field(Rect2(798, 548, 364, 40), "ws://...", 200, 16)
+	_url = _field(Rect2(798, 548, 270, 40), "wss://...", 200, 14)
 	_code = _field(Rect2(90, 436, 380, 56), "CÓDIGO", 5, 30)
 	_code.text_submitted.connect(func(_t): _press("join"))
 	_code.text_changed.connect(func(t: String):
@@ -142,6 +144,44 @@ func _show_fields(on: bool) -> void:
 			e.release_focus()
 
 
+## Botão COLAR. No navegador o Ctrl+V dentro do jogo não é confiável: lê a área de transferência
+## pela página e, se o navegador negar, abre uma caixa dele onde dá para colar.
+func _paste(into: LineEdit) -> void:
+	_paste_into = into
+	if not OS.has_feature("web"):
+		_apply_paste(DisplayServer.clipboard_get())
+		return
+	_paste_cb = JavaScriptBridge.create_callback(func(args: Array): _apply_paste(str(args[0])))
+	JavaScriptBridge.get_interface("window").ssbPaste = _paste_cb
+	JavaScriptBridge.eval("""
+		(navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : Promise.reject())
+			.then(function (t) { window.ssbPaste(t); })
+			.catch(function () { window.ssbPaste(window.prompt('Cole aqui (Ctrl+V):') || ''); });
+	""", true)
+
+
+func _apply_paste(text: String) -> void:
+	var t := text.strip_edges()
+	if t == "" or _paste_into == null:
+		return
+	if _paste_into == _code:
+		t = t.replace(" ", "").to_upper()
+	_paste_into.text = t.left(_paste_into.max_length)
+	info = ""
+
+
+## Aceita o endereço como o site de hospedagem mostra (https://) ou sem nada na frente.
+static func server_url(text: String) -> String:
+	var u := text.strip_edges().trim_suffix("/")
+	if u == "":
+		return ""
+	if u.begins_with("https://"):
+		return "wss://" + u.trim_prefix("https://")
+	if u.begins_with("http://"):
+		return "ws://" + u.trim_prefix("http://")
+	return u if u.contains("://") else "wss://" + u
+
+
 func _typing() -> bool:
 	return _nick.has_focus() or _url.has_focus() or _code.has_focus()
 
@@ -184,9 +224,10 @@ func _read_profile() -> void:
 	if n != "" and n != Net.nick:
 		Net.nick = n
 		Net.close()
-	var u := _url.text.strip_edges()
+	var u := server_url(_url.text)
 	if u == "":
 		u = Net.DEFAULT_URL
+	_url.text = u
 	if u != Net.url:
 		Net.url = u
 		Net.close()
@@ -1038,7 +1079,9 @@ func _buttons() -> Array:
 				"sub": "Entre na fila: 1x1, 2x2, 3x3 ou Livre"})
 			b.append({"id": "create", "rect": Rect2(90, 300, 640, 84), "text": "CRIAR SALA PRIVADA",
 				"sub": "Gera um código para chamar amigos (até 6)"})
-			b.append({"id": "join", "rect": Rect2(490, 436, 240, 56), "text": "ENTRAR"})
+			b.append({"id": "paste_code", "rect": Rect2(484, 436, 116, 56), "text": "COLAR"})
+			b.append({"id": "join", "rect": Rect2(612, 436, 118, 56), "text": "ENTRAR"})
+			b.append({"id": "paste_url", "rect": Rect2(1076, 548, 86, 40), "text": "COLAR"})
 			b.append({"id": "country-", "rect": Rect2(880, 258, 44, 40), "text": "<"})
 			b.append({"id": "country+", "rect": Rect2(1118, 258, 44, 40), "text": ">"})
 			if Net.country == "BR":
@@ -1176,6 +1219,9 @@ func _press(id: String) -> void:
 		"state-", "state+":
 			Sfx.play("menu_mover")
 			_cycle_state(-1 if id.ends_with("-") else 1)
+		"paste_code", "paste_url":
+			Sfx.play("menu_ok")
+			_paste(_code if id == "paste_code" else _url)
 		"p2":
 			Sfx.play("menu_ok")
 			if devices.size() > 1:
