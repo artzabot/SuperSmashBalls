@@ -25,6 +25,7 @@ function client(url) {
 			waiting.push((m) => { clearTimeout(timer); ok(m); });
 		}),
 		idle: () => queue.length === 0,
+		drain: () => queue.splice(0),
 	};
 }
 
@@ -111,6 +112,68 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 	assert.ok(a.idle(), 'não deveria achar partida depois de cancelar');
 	assert.strictEqual(srv.queue.length, 0);
 
+	// fila 2x2: quatro sozinhos viram dois times de dois
+	const d = await join(url, 'Duda');
+	const all = [a, b, c, d];
+	for (const p of all) p.drain();
+	for (const p of all) p.send({ t: 'queue', size: '2v2', country: 'BR', state: 'SP' });
+	const four = [];
+	for (const p of all) four.push(await p.next());
+	assert.deepStrictEqual([four[0].size, four[0].bots, four[0].peers.length], ['2v2', 0, 4]);
+	assert.deepStrictEqual(four[0].peers.map((p) => p.team).sort(), [1, 1, 2, 2]);
+	for (const p of [b, c, d, a]) p.send({ t: 'leave' });
+	await sleep(100);
+	for (const p of all) p.drain();
+
+	// grupo: o dono da sala leva o amigo para a fila 3x3 e os dois ficam no mesmo time
+	a.send({ t: 'create' });
+	const party = await a.next();
+	b.send({ t: 'join', code: party.code });
+	await b.next();
+	await a.next();
+	a.send({ t: 'queue', size: '1v1' });
+	assert.strictEqual((await a.next()).msg, 'O grupo é grande demais para essa fila.');
+	a.send({ t: 'queue', size: '3v3', country: 'BR', state: 'SP' });
+	assert.deepStrictEqual(await a.next(), { t: 'searching', size: '3v3', party: 2, leader: true });
+	assert.deepStrictEqual(await b.next(), { t: 'searching', size: '3v3', party: 2, leader: false });
+
+	// um convidado cancela: o grupo volta para a sala, com o mesmo código
+	b.send({ t: 'cancel' });
+	assert.strictEqual((await a.next()).t, 'cancelled');
+	assert.strictEqual((await b.next()).t, 'cancelled');
+	const back = await a.next();
+	await b.next();
+	assert.deepStrictEqual([back.code, back.peers.length, back.queue], [party.code, 2, false]);
+	assert.strictEqual(back.you, back.host);
+
+	// procura de novo; um sozinho cai no outro time e os bots fecham as vagas
+	a.send({ t: 'queue', size: '3v3', country: 'BR', state: 'SP' });
+	await a.next();
+	await b.next();
+	c.send({ t: 'queue', size: '3v3', country: 'BR', state: 'SP' });
+	const pm = await a.next();
+	const pb = await b.next();
+	const pc = await c.next();
+	assert.deepStrictEqual([pm.bots, pm.party, pm.leader, pb.leader, pc.party], [3, 2, true, false, 1]);
+	const team = Object.fromEntries(pm.peers.map((p) => [p.name, p.team]));
+	assert.strictEqual(team.Ana, team.Bia);
+	assert.notStrictEqual(team.Ana, team.Caio);
+
+	// depois da partida o líder leva o grupo de novo para a fila; quem não é do grupo é avisado
+	a.send({ t: 'queue', size: '2v2', country: 'BR', state: 'SP' });
+	assert.strictEqual((await a.next()).t, 'searching');
+	assert.strictEqual((await b.next()).t, 'searching');
+	assert.strictEqual((await c.next()).t, 'closed');
+
+	// um do grupo cai durante a busca: o outro volta para a sala
+	b.ws.terminate();
+	assert.strictEqual((await a.next()).t, 'cancelled');
+	assert.strictEqual((await a.next()).peers.length, 1);
+	a.send({ t: 'leave' });
+	await sleep(100);
+	assert.deepStrictEqual([srv.rooms.size, srv.queue.length], [0, 0]);
+	const b2 = await join(url, 'Bia');
+
 	// fila desconhecida
 	a.send({ t: 'queue', size: '3x3' });
 	assert.strictEqual((await a.next()).msg, 'Fila indisponível.');
@@ -118,10 +181,10 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 	// convidado cai: o host é avisado e a sala continua
 	a.send({ t: 'create' });
 	const r2 = await a.next();
-	b.send({ t: 'join', code: r2.code });
-	await b.next();
+	b2.send({ t: 'join', code: r2.code });
+	await b2.next();
 	await a.next();
-	b.ws.close();
+	b2.ws.close();
 	assert.strictEqual((await a.next()).peers.length, 1);
 
 	await srv.close();

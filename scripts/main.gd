@@ -13,6 +13,8 @@ const Stages := preload("res://scripts/stages.gd")
 const Ach := preload("res://scripts/achievements.gd")
 const OnlineScript := preload("res://scripts/online.gd")
 const MAX_PLAYERS := 6
+const TEAM_NAMES := ["", "AZUL", "VERMELHO"]
+const TEAM_COLORS := [[], [Color("3498db"), Color("5ad1e8"), Color("6f7bff")], [Color("e74c3c"), Color("ff8a3d"), Color("ff5fa2")]]
 const COLORS := [Color("e74c3c"), Color("3498db"), Color("2ecc71"), Color("f1c40f"), Color("b46bd6"), Color("ff8a3d")]
 ## Extras: frases (Splash Text) sorteadas no título, no lugar de "arena de luta".
 const SPLASHES := [
@@ -841,11 +843,13 @@ func _fight(delta: float) -> void:
 	var alive: Array = []
 	var humans_alive := 0
 	var humans_total := 0
+	var sides := {}   # times (ou lutadores sozinhos) que ainda têm alguém de pé
 	for f in fighters:
 		if f.ai == null:
 			humans_total += 1
 		if not f.eliminated:
 			alive.append(f)
+			sides[f.team if f.team > 0 else -f.pid] = true
 			if f.ai == null:
 				humans_alive += 1
 	# Sem humanos vivos = derrota (só vale se havia algum humano na partida)
@@ -867,7 +871,7 @@ func _fight(delta: float) -> void:
 		else:
 			_round_end(alive[0], "%s VENCEU!" % _who(alive[0]))
 		return
-	if alive.size() <= 1:
+	if sides.size() <= 1:
 		st = S.OVER
 		btn_focus = 0
 		for f2 in fighters:
@@ -875,10 +879,13 @@ func _fight(delta: float) -> void:
 		_set_poses(alive[0] if not alive.is_empty() else null)
 		if not alive.is_empty():
 			_ach_win(alive[0])
+		var team_won: int = alive[0].team if not alive.is_empty() else 0
 		_ach_match_end()
 		Sfx.play("derrota" if (humans_out or alive.is_empty()) else "vitoria")
 		var text := "Ninguém venceu"
-		if humans_out and not alive.is_empty():
+		if team_won > 0:
+			text = "TIME %s VENCEU!" % TEAM_NAMES[team_won]
+		elif humans_out and not alive.is_empty():
 			text = "DERROTA — %s venceu" % _who(alive[0])
 		elif not alive.is_empty():
 			text = "%s VENCEU!" % _who(alive[0])
@@ -2140,7 +2147,8 @@ func _title_word(word: String, fs: int, base_y: float, phase: float) -> void:
 ## Fim de partida/rodada: o vencedor comemora (pula, feliz) e os outros ficam tristes.
 func _set_poses(winner: Node) -> void:
 	for f in fighters:
-		f.pose = 1 if f == winner else (2 if winner != null else 0)
+		var won: bool = f == winner or (winner != null and winner.ally_of(f))
+		f.pose = 1 if won else (2 if winner != null else 0)
 		if f.pose == 1:
 			f._express("win", 999.0)
 		elif f.pose == 2:

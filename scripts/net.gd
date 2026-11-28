@@ -11,9 +11,12 @@ signal disconnected(reason: String)      # caiu a conexão com o servidor
 signal relayed(from: int, d: Dictionary) # mensagem de controle de outro jogador
 signal packet(from: int, bytes: PackedByteArray)   # dados do jogo
 signal queued(info: Dictionary)          # andamento da fila
+signal searching(size: String)           # o grupo entrou na fila (o dono pediu)
+signal cancelled(by: String)             # o grupo saiu da fila; em seguida volta a sala
 
-const PROTO := 2
-const DEFAULT_URL := "ws://localhost:8080"
+const PROTO := 3
+const LOCAL_URL := "ws://localhost:8080"
+const DEFAULT_URL := LOCAL_URL           # troque pelo wss:// do servidor hospedado
 const CFG := "user://online.cfg"
 const CONNECT_TIMEOUT := 70.0            # plano grátis pode demorar ~1 min para acordar
 
@@ -28,6 +31,8 @@ var peers: Array = []                    # [{id, name, players}]
 var is_queue := false                    # a sala veio de uma fila
 var queue_size := ""
 var queue_bots := 0
+var party_size := 1                      # aparelhos no meu grupo (1 = sozinho)
+var party_leader := true
 var ping_ms := -1
 var persist := true                      # os testes desligam para não mexer no perfil salvo
 
@@ -44,7 +49,10 @@ func _ready() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(CFG) == OK:
 		nick = String(cf.get_value("online", "nick", ""))
-		url = String(cf.get_value("online", "url", DEFAULT_URL))
+		url = String(cf.get_value("online", "url", ""))
+		# vazio (ou o endereço local antigo) = o servidor padrão desta versão do jogo
+		if url == "" or url == LOCAL_URL:
+			url = DEFAULT_URL
 		country = String(cf.get_value("online", "country", "BR"))
 		state = String(cf.get_value("online", "state", "SP"))
 	for a in OS.get_cmdline_user_args():
@@ -57,7 +65,7 @@ func save_settings() -> void:
 		return
 	var cf := ConfigFile.new()
 	cf.set_value("online", "nick", nick)
-	cf.set_value("online", "url", url)
+	cf.set_value("online", "url", "" if url == DEFAULT_URL else url)
 	cf.set_value("online", "country", country)
 	cf.set_value("online", "state", state)
 	cf.save(CFG)
@@ -115,6 +123,8 @@ func _clear_room() -> void:
 	is_queue = false
 	queue_size = ""
 	queue_bots = 0
+	party_size = 1
+	party_leader = true
 
 
 func create_room(players := 1) -> void:
@@ -126,7 +136,9 @@ func join_room(room_code: String, players := 1) -> void:
 
 
 func join_queue(size: String, players := 1) -> void:
-	_clear_room()
+	# o dono de uma sala privada continua nela até o servidor mandar o grupo para a fila
+	if not (in_room() and not is_queue):
+		_clear_room()
 	_send({"t": "queue", "size": size, "players": players, "country": country, "state": state})
 
 
@@ -207,13 +219,25 @@ func _on_text(text: String) -> void:
 			is_queue = bool(m.get("queue", false))
 			queue_size = String(m.get("size", ""))
 			queue_bots = int(m.get("bots", 0))
+			party_size = int(m.get("party", 1))
+			party_leader = bool(m.get("leader", true))
 			peers = []
 			for p in m.get("peers", []):
-				peers.append({"id": int(p["id"]), "name": String(p["name"]), "players": clampi(int(p.get("players", 1)), 1, 2)})
+				peers.append({"id": int(p["id"]), "name": String(p["name"]), "players": clampi(int(p.get("players", 1)), 1, 2),
+					"team": clampi(int(p.get("team", 0)), 0, 2)})
 			room_changed.emit()
 		"relay":
 			if m.get("d") is Dictionary:
 				relayed.emit(int(m.get("from", 0)), m["d"])
+		"searching":
+			_clear_room()
+			party_size = int(m.get("party", 2))
+			party_leader = bool(m.get("leader", false))
+			searching.emit(String(m.get("size", "ffa")))
+		"cancelled":
+			party_size = 1
+			party_leader = true
+			cancelled.emit(String(m.get("by", "Alguém")))
 		"queued":
 			queued.emit({"waiting": int(m.get("waiting", 1)), "need": int(m.get("need", 2)), "bots_in": int(m.get("botsIn", 0))})
 		"closed":

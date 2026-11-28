@@ -121,6 +121,8 @@ var remote = null         # online: controle virtual (netpad.gd) no host, ou nul
 var puppet := false       # online (convidado): só exibe o estado que vem do host
 var puppet_floor := false
 var tag_name := ""        # online: apelido mostrado no lugar de "P1"
+var team := 0             # 0 = sem times; 1 = azul, 2 = vermelho
+var friendly_fire := false   # com times: golpes acertam o parceiro
 var used_slots: Dictionary = {}
 var jumps_used := 0
 var air_jumps := 0
@@ -277,6 +279,16 @@ func body_rect() -> Rect2:
 	return Rect2(global_position - body / 2.0, body)
 
 
+## Parceiro de time (nunca é alvo da mira, do teleporte ou da IA).
+func ally_of(other: Node) -> bool:
+	return team != 0 and other != self and other.team == team
+
+
+## Golpes deste lutador passam direto pelo outro (parceiro com fogo amigo desligado).
+func spares(other: Node) -> bool:
+	return ally_of(other) and not friendly_fire
+
+
 func dmg_mult() -> float:
 	return buff_dmg_v if buff_dmg_t > 0.0 else 1.0
 
@@ -349,7 +361,7 @@ func _nearest_enemy(max_d := 1e9) -> Node:
 	var best: Node = null
 	var bd := max_d
 	for f in get_tree().get_nodes_in_group("fighters"):
-		if f == self or f.eliminated or f.respawn_t > 0.0:
+		if f == self or ally_of(f) or f.eliminated or f.respawn_t > 0.0:
 			continue
 		var d := global_position.distance_to(f.global_position)
 		if d < bd:
@@ -821,7 +833,11 @@ func _fire(s: Dictionary) -> void:
 			Sfx.play("cura")
 		"area_heal":
 			Sfx.play("cura")
-			# Sem times no modo todos-contra-todos: só cura quem for do mesmo jogador (você).
+			# cura os parceiros de time dentro do raio (sem times não há quem curar)
+			for f in get_tree().get_nodes_in_group("fighters"):
+				if ally_of(f) and not f.eliminated and f.respawn_t <= 0.0 \
+						and f.global_position.distance_to(global_position) <= float(s["r"]):
+					f.percent = maxf(f.percent - float(s["amount"]), 0.0)
 			fx.append({"pos": global_position, "r": float(s.get("ring", 100)), "t": 0.0, "max": 0.4,
 				"col": Color(0.4, 1.0, 0.5)})
 		"buff":
@@ -839,7 +855,7 @@ func _fire(s: Dictionary) -> void:
 			_do_area(s)
 		"root_area":
 			for f in get_tree().get_nodes_in_group("fighters"):
-				if f != self and not f.eliminated and f.respawn_t <= 0.0 \
+				if f != self and not spares(f) and not f.eliminated and f.respawn_t <= 0.0 \
 						and f.global_position.distance_to(global_position) <= float(s["r"]):
 					f.root_t = float(s["len"])
 			fx.append({"pos": global_position, "r": float(s.get("ring", 200)), "t": 0.0, "max": 0.4,
@@ -862,7 +878,7 @@ func _run_active() -> void:
 		var size: Vector2 = hb_size(s)
 		var rect := Rect2(global_position + Vector2(off.x * facing, off.y) - size / 2.0, size)
 		for f in fighters:
-			if f == self or (a["done"] as Array).has(f):
+			if f == self or spares(f) or (a["done"] as Array).has(f):
 				continue
 			if not rect.intersects(f.body_rect()):
 				continue
@@ -1039,6 +1055,8 @@ func take_hit(d: Dictionary, dir_x: int, attacker: Node = null) -> bool:
 	var dmg := float(d["dmg"]) * DMG_SCALE * dmg_taken
 	var base := float(d["base"])
 	var has_atk := attacker != null and is_instance_valid(attacker)
+	if has_atk and attacker.spares(self):
+		return false
 	if has_atk:
 		dmg *= attacker.dmg_mult()
 		if d.has("back_mult") and facing == dir_x:

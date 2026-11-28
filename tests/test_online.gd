@@ -5,7 +5,8 @@ extends Node
 ##      Godot --headless --path . res://tests/test_online.tscn -- guest <pasta>
 ## Com "shots" como 3º argumento (sem --headless), salva capturas das telas na pasta.
 ## Cobre: sala privada com código, fila 1x1 (com treino), saída no meio da luta (bot assume),
-## fila livre com bots e dois jogadores no mesmo aparelho.
+## sala com times e fogo amigo, grupo na fila 2x2 com bots, fila livre com bots e dois
+## jogadores no mesmo aparelho.
 
 var main
 var on
@@ -105,8 +106,151 @@ func _run() -> void:
 	await _private_room()
 	if fails == 0:
 		await _queue_1v1()
+	if fails == 0:
+		await _teams_room()
+	if fails == 0:
+		await _party_2v2()
 	if fails == 0 and host:
 		await _queue_ffa_two_local()
+
+
+func _join_room_of(file: String) -> bool:
+	if host:
+		on._press("create")
+		if not await _until(func(): return on.screen == "room", "criar sala"):
+			return false
+		_put(file, Net.code)
+		return await _until(func(): return Net.peers.size() == 2, "convidado entrar", 60.0)
+	on._code.text = await _read(file)
+	on._press("join")
+	return await _until(func(): return on.screen == "room", "entrar na sala")
+
+
+func _teams_room() -> void:
+	print("[%s] -- sala com times" % role)
+	on.devices = [""]
+	if not await _join_room_of("code_t.txt"):
+		return
+	if host:
+		await _frames(20)
+		on._press("format")
+		_check(on.teams_on and not on.friendly, "times ligados na sala")
+		await _frames(30)
+		await _shot("12_sala_times")
+		on._press("start")
+	else:
+		_check(await _until(func(): return on.teams_on, "opção de times chegar", 30.0), "convidado vê os times")
+	if not await _until(func(): return on.screen == "pick" and on.seats.size() == 2, "escolha com times"):
+		return
+	var mine: int = on._mine()[0]
+	_check(int(on.seats[0]["team"]) == 1 and int(on.seats[1]["team"]) == 2, "um em cada time")
+	# o convidado troca para o time do host: os bots formam o outro
+	if not host:
+		on._press("swap")
+	_check(await _until(func(): return on.seats.all(func(s): return int(s["team"]) == 1), "troca de time"), "os dois no azul")
+	await _frames(20)
+	await _shot("13_escolha_times")
+	on._set_seat(mine, 0, true)
+	if not await _until(func(): return on.screen == "match" and main.fighters.size() == 4, "partida 2 x 2 com bots"):
+		return
+	var t: Array = main.fighters.map(func(f): return f.team)
+	_check(t == [1, 1, 2, 2], "times na luta: %s" % [t])
+	if host:
+		main.stage.hz.clear()
+		var a: Node = main.fighters[0]
+		var b: Node = main.fighters[1]
+		var hit := {"dmg": 5.0, "base": 100.0, "scale": 1.0, "angle": 45.0}
+		a.invincible = 0.0
+		b.invincible = 0.0
+		main.fighters[2].invincible = 0.0
+		_check(not b.take_hit(hit, 1, a) and b.percent == 0.0, "sem fogo amigo o parceiro não leva dano")
+		_check(a._nearest_enemy().team == 2, "a mira ignora o parceiro")
+		_check(main.fighters[2].take_hit(hit, 1, a), "o rival leva dano")
+		b.friendly_fire = false
+		a.friendly_fire = true
+		_check(b.take_hit(hit, 1, a) and b.percent > 0.0, "com fogo amigo o parceiro leva dano")
+		await _frames(60)
+		await _shot("14_luta_times")
+		# um eliminado do azul não acaba a partida; o time vermelho inteiro fora, sim
+		for i in [1, 2]:
+			main.fighters[i].stocks = 1
+			main.fighters[i].invincible = 0.0
+			main.fighters[i]._ko()
+		await _frames(30)
+		_check(main.st == main.S.FIGHT, "a luta segue enquanto os dois times têm alguém")
+		main.fighters[3].stocks = 1
+		main.fighters[3]._ko()
+	await _until(func(): return main.st == main.S.OVER, "fim por times")
+	await _frames(20)
+	_check(main.msg.text.contains("TIME AZUL"), "vencedor por time: " + main.msg.text)
+	await _shot("15_fim_times")
+	if host:
+		await _read("t_done.txt")
+		on._press("leave")
+	else:
+		_put("t_done.txt", 1)
+		await _until(func(): return on.screen == "hub", "sala fechar")
+
+
+func _party_2v2() -> void:
+	print("[%s] -- grupo na fila 2x2" % role)
+	if not await _join_room_of("code_p.txt"):
+		return
+	if host:
+		await _frames(30)
+		await _shot("16_sala_grupo")
+		on._press("party")
+		_check(on.screen == "queue" and not on._size_ok("1v1") and on._size_ok("2v2"), "o dono escolhe a fila do grupo")
+		on._press("size_2v2")
+		on._press("w_wait")
+		await _frames(10)
+		await _shot("17_fila_grupo")
+		on._press("search")
+	else:
+		on.train_wait = true
+		_check(await _until(func(): return on.screen == "search" and on.training, "convidado ir para a busca", 30.0),
+			"o convidado vai junto para a busca")
+	if not await _until(func(): return on.screen == "pick" and on.seats.size() == 4, "partida 2x2", 40.0):
+		return
+	var humans: Array = on.seats.filter(func(s): return int(s["bot"]) == 0)
+	_check(Net.party_size == 2 and Net.party_leader == host, "grupo de 2 na partida")
+	_check(humans.size() == 2 and humans[0]["team"] == humans[1]["team"], "o grupo fica no mesmo time")
+	_check(on._team_count(1) == 2 and on._team_count(2) == 2, "bots completam o outro time")
+	_ready_all([5 if host else 6])
+	if not await _until(func(): return on.screen == "match" and main.fighters.size() == 4, "luta 2x2"):
+		return
+	if Net.is_host():
+		main.stage.hz.clear()
+		await _frames(60)
+		for f in main.fighters:
+			if f.ai != null:
+				f.stocks = 1
+				f._ko()
+	if not await _until(func(): return main.st == main.S.OVER, "fim do 2x2"):
+		return
+	await _frames(20)
+	await _shot("18_fim_grupo")
+	# o líder leva o grupo para outra partida; o convidado cancela e os dois voltam para a sala
+	if host:
+		await _read("p_over.txt")
+		on._press("again")
+	else:
+		_put("p_over.txt", 1)
+	if not await _until(func(): return on.screen == "search", "grupo procurar de novo"):
+		return
+	await _frames(30)
+	if not host:
+		on._press("cancel")
+	_check(await _until(func(): return on.screen == "room" and Net.peers.size() == 2, "voltar para a sala", 20.0),
+		"cancelar devolve o grupo à sala")
+	_check(not Net.is_queue and not on.training and main.net_role == "", "sala do grupo limpa")
+	if host:
+		await _read("p_done.txt")
+		on._press("back")
+	else:
+		_put("p_done.txt", 1)
+		await _until(func(): return on.screen == "hub", "sala fechar")
+	await _frames(10)
 
 
 func _private_room() -> void:
@@ -230,9 +374,11 @@ func _queue_ffa_two_local() -> void:
 	await _frames(5)
 	await _shot("7_hub_2p")
 	on._press("queue")
+	_check(on._size_ok("2v2") and not on._size_ok("1v1"), "dois no PC: 2x2 liberada, 1x1 não")
+	on._press("size_ffa")
 	on._press("w_wait")
 	on._press("search")
-	_check(on.queue_size == "ffa", "com 2 no PC a fila é a livre")
+	_check(on.queue_size == "ffa", "fila livre com 2 no PC")
 	await _frames(40)
 	await _shot("8_busca")
 	if not await _until(func(): return on.screen == "pick", "bots completarem", 30.0):
@@ -248,6 +394,9 @@ func _queue_ffa_two_local() -> void:
 	if not await _until(func(): return on.screen == "match" and main.fighters.size() == 4, "partida com bots"):
 		return
 	main.stage.hz.clear()
+	for f in main.fighters:
+		if f.ai != null:
+			f.input_locked = true   # bots parados: um golpe deles atrapalharia a medida
 	await _frames(90)
 	var p2: Node = main.fighters[1]
 	var x0: float = p2.position.x
