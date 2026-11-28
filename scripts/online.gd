@@ -199,7 +199,7 @@ func _request(action: String) -> void:
 	if Net.is_online():
 		Net.close()   # reconecta para o apelido novo valer
 	_pending = action
-	info = "Conectando ao servidor..."
+	info = "Conectando ao servidor... (pode levar até 1 minuto)"
 	Net.connect_server()
 
 

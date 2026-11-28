@@ -16,7 +16,7 @@ signal cancelled(by: String)             # o grupo saiu da fila; em seguida volt
 
 const PROTO := 3
 const LOCAL_URL := "ws://localhost:8080"
-const DEFAULT_URL := LOCAL_URL           # troque pelo wss:// do servidor hospedado
+const DEFAULT_URL := "wss://super-smash-balls.onrender.com"   # servidor hospedado (render.yaml)
 const CFG := "user://online.cfg"
 const CONNECT_TIMEOUT := 70.0            # plano grátis pode demorar ~1 min para acordar
 
