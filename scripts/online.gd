@@ -1,6 +1,7 @@
 extends Node2D
 ## Modo online: telas (entrada, filas, busca, sala, escolha de personagem) e a partida em rede.
-## Filas 1x1 e Livre com bots, sala privada com código, até 2 jogadores por aparelho.
+## Filas 1x1, 2x2, 3x3 e Livre com bots, sala privada com código (com ou sem times), grupo na
+## fila e até 2 jogadores por aparelho.
 ## O host roda a partida; os outros enviam os botões e exibem o estado que recebem (netsync.gd).
 
 const Art := preload("res://scripts/art.gd")
@@ -25,7 +26,10 @@ const GREEN := Color("8affb0")
 const COUNTRIES := [["BR", "Brasil"], ["PT", "Portugal"], ["AR", "Argentina"], ["US", "Estados Unidos"], ["XX", "Outro país"]]
 const BR_STATES := ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE",
 	"PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"]
-const SIZE_NAMES := {"1v1": "1x1", "ffa": "Livre"}
+const SIZE_NAMES := {"1v1": "1x1", "2v2": "2x2", "3v3": "3x3", "ffa": "Livre"}
+const SIZE_NEED := {"1v1": 2, "2v2": 4, "3v3": 6, "ffa": 6}
+const TEAM_SIZE := {"2v2": 2, "3v3": 3}
+const MAX_TEAM := 3           # sala privada com times: no máximo 3 de cada lado
 
 var main: Node                       # main.gd
 var screen := ""                     # "" | hub | queue | search | found | room | pick | match
@@ -54,8 +58,13 @@ var train_wait := true               # treinar enquanto procura
 var training := false                # treino em andamento por baixo da busca
 var search_t := 0.0
 var queue_info: Dictionary = {}
+var party_mode := false              # o dono da sala está escolhendo a fila para o grupo
 
-# escolha de personagem: seats = [{peer, local, name, cur, ready, bot}]
+# opções do host
+var teams_on := false                # sala privada em times
+var friendly := false                # fogo amigo
+
+# escolha de personagem: seats = [{peer, local, name, cur, ready, bot, team}]
 var seats: Array = []
 var stage_pick := 0
 var pick_t := PICK_TIME
@@ -95,6 +104,8 @@ func _ready() -> void:
 	Net.relayed.connect(_on_relay)
 	Net.packet.connect(_on_packet)
 	Net.queued.connect(func(i: Dictionary): queue_info = i)
+	Net.searching.connect(_on_searching)
+	Net.cancelled.connect(_on_cancelled)
 
 
 func _field(r: Rect2, placeholder: String, max_len: int, size: int) -> LineEdit:
@@ -228,6 +239,7 @@ func _back_to_hub(reason: String) -> void:
 	_stop_training()
 	_end_match()
 	info = reason
+	party_mode = false
 	_nick.text = Net.nick
 	_url.text = Net.url
 	_set_screen("hub")
@@ -235,9 +247,47 @@ func _back_to_hub(reason: String) -> void:
 
 # ---------------------------------------------------------------- fila
 
-func _start_search() -> void:
-	if devices.size() > 1:
+## Quantos jogadores entram juntos na fila.
+func _company() -> int:
+	return _seat_count() if party_mode else devices.size()
+
+
+func _size_ok(size: String) -> bool:
+	if size == "1v1":
+		return not party_mode and devices.size() == 1
+	return _company() <= int(TEAM_SIZE.get(size, 6))
+
+
+func _fix_size() -> void:
+	if not _size_ok(queue_size):
 		queue_size = "ffa"
+
+
+## O dono da sala levou o grupo para a fila (os outros chegam aqui).
+func _on_searching(size: String) -> void:
+	if screen == "":
+		return
+	queue_size = size
+	party_mode = false
+	if screen == "search":
+		return
+	search_t = 0.0
+	queue_info = {}
+	info = ""
+	_end_match()
+	_set_screen("search")
+	if train_wait:
+		_start_training()
+
+
+func _on_cancelled(by: String) -> void:
+	info = "" if by == Net.nick else "%s cancelou a busca." % by
+
+
+func _start_search() -> void:
+	_fix_size()
+	party_mode = false
+	info = ""
 	search_t = 0.0
 	queue_info = {}
 	_end_match()
@@ -253,6 +303,9 @@ func _start_search() -> void:
 func _cancel_search() -> void:
 	_stop_training()
 	_pending = ""
+	if Net.party_size > 1 and Net.is_online():
+		Net.cancel_queue()   # o grupo inteiro volta para a sala
+		return
 	Net.close()
 	info = ""
 	_set_screen("queue")
@@ -315,13 +368,20 @@ func _on_room() -> void:
 			if Net.is_host():
 				_host_pick()
 			return
-	elif screen == "hub":
-		info = ""
+	elif screen == "hub" or screen == "search":
+		if screen == "hub":
+			info = ""
+		_stop_training()
 		_set_screen("room")
 		Sfx.play("menu_ok")
-		return
 	if Net.is_host():
 		_host_departures()
+		if screen == "room" or screen == "queue":
+			_send_opts()
+
+
+func _send_opts() -> void:
+	Net.relay({"k": "opts", "teams": teams_on, "ff": friendly})
 
 
 func _present(peer: int) -> bool:
@@ -386,20 +446,46 @@ func _key(s: Dictionary) -> String:
 	return "%d:%d" % [int(s["peer"]), int(s["local"])]
 
 
+func _team_count(t: int) -> int:
+	return seats.filter(func(s): return int(s["team"]) == t).size()
+
+
+func _team_match() -> bool:
+	return seats.any(func(s): return int(s["team"]) > 0)
+
+
+func _add_bot(team: int) -> void:
+	var k := seats.filter(func(s): return int(s["bot"]) > 0).size() + 1
+	seats.append({"peer": 0, "local": 0, "name": "BOT %d" % k, "cur": randi() % 16, "ready": true, "bot": BOT_LEVEL, "team": team})
+
+
 ## Host: abre a escolha de personagem para a sala toda.
 func _host_pick() -> void:
 	_end_match()
+	var old_teams: Dictionary = {}
+	for s in seats:
+		if int(s["bot"]) == 0:
+			old_teams[_key(s)] = int(s["team"])
 	seats.clear()
+	var teams: bool = TEAM_SIZE.has(Net.queue_size) if Net.is_queue else teams_on
 	for p in Net.peers:
 		for l in int(p["players"]):
 			var n := String(p["name"]) + (" 2" if l == 1 else "")
-			seats.append({"peer": int(p["id"]), "local": l, "name": n, "cur": (seats.size() * 3) % 16, "ready": false, "bot": 0})
+			var s := {"peer": int(p["id"]), "local": l, "name": n, "cur": (seats.size() * 3) % 16, "ready": false, "bot": 0, "team": 0}
+			if teams:
+				var t: int = int(p["team"]) if Net.is_queue else int(old_teams.get(_key(s), 0))
+				if t == 0 or (not Net.is_queue and _team_count(t) >= MAX_TEAM):
+					t = 1 if _team_count(1) <= _team_count(2) else 2
+				s["team"] = t
+			seats.append(s)
 	if Net.is_queue:
-		var fill := 2 if Net.queue_size == "1v1" else FFA_FILL
-		var k := 1
-		while seats.size() < fill:
-			seats.append({"peer": 0, "local": 0, "name": "BOT %d" % k, "cur": randi() % 16, "ready": true, "bot": BOT_LEVEL})
-			k += 1
+		if teams:
+			for t in [1, 2]:
+				while _team_count(t) < int(TEAM_SIZE[Net.queue_size]):
+					_add_bot(t)
+		else:
+			while seats.size() < (2 if Net.queue_size == "1v1" else FFA_FILL):
+				_add_bot(0)
 	stage_pick = randi() % Stages.count()
 	pick_t = PICK_TIME
 	_go_t = 0.0
@@ -410,8 +496,8 @@ func _host_pick() -> void:
 func _send_lobby() -> void:
 	var list: Array = []
 	for s in seats:
-		list.append([s["peer"], s["local"], s["name"], s["cur"], s["ready"], s["bot"]])
-	Net.relay({"k": "lobby", "seats": list, "stage": stage_pick, "time": pick_t})
+		list.append([s["peer"], s["local"], s["name"], s["cur"], s["ready"], s["bot"], s["team"]])
+	Net.relay({"k": "lobby", "seats": list, "stage": stage_pick, "time": pick_t, "ff": friendly})
 
 
 ## Índices (em seats) dos jogadores deste aparelho.
@@ -433,6 +519,26 @@ func _set_seat(i: int, cur: int, ready: bool) -> void:
 		Net.relay({"k": "pick", "local": s["local"], "cur": cur, "ready": ready})
 
 
+## Sala privada: troca o jogador de time, se houver vaga do outro lado.
+func _switch_team(i: int) -> void:
+	var t := 3 - int(seats[i]["team"])
+	if _team_count(t) >= MAX_TEAM:
+		return
+	seats[i]["team"] = t
+	_send_lobby()
+
+
+## Pedido de troca de time de um jogador deste aparelho.
+func _ask_switch(i: int) -> void:
+	if i < 0 or Net.is_queue or not _team_match():
+		return
+	Sfx.play("menu_mover")
+	if Net.is_host():
+		_switch_team(i)
+	else:
+		Net.relay({"k": "team", "local": seats[i]["local"]})
+
+
 func _on_relay(from: int, d: Dictionary) -> void:
 	var k := String(d.get("k", ""))
 	if Net.is_host():
@@ -445,6 +551,13 @@ func _on_relay(from: int, d: Dictionary) -> void:
 						s["cur"] = clampi(int(d.get("cur", 0)), 0, main.RANDOM_ID)
 						s["ready"] = bool(d.get("ready", false))
 				_send_lobby()
+			"team":
+				if screen != "pick" or Net.is_queue or not _team_match():
+					return
+				for i in seats.size():
+					if int(seats[i]["peer"]) == from and int(seats[i]["local"]) == int(d.get("local", 0)):
+						_switch_team(i)
+						break
 			"rematch":
 				if screen == "match" and main.st == main.S.OVER:
 					_add_rematch(from)
@@ -464,7 +577,7 @@ func _on_relay(from: int, d: Dictionary) -> void:
 			seats.clear()
 			for e in d.get("seats", []):
 				var s := {"peer": int(e[0]), "local": int(e[1]), "name": String(e[2]), "cur": int(e[3]),
-					"ready": bool(e[4]), "bot": int(e[5])}
+					"ready": bool(e[4]), "bot": int(e[5]), "team": int(e[6])}
 				# o meu cursor é o que vale aqui: a resposta atrasada do host não puxa de volta
 				if s["peer"] == Net.my_id and s["bot"] == 0 and mine.has(s["local"]):
 					s["cur"] = mine[s["local"]][0]
@@ -472,8 +585,12 @@ func _on_relay(from: int, d: Dictionary) -> void:
 				seats.append(s)
 			stage_pick = int(d.get("stage", 0))
 			pick_t = float(d.get("time", PICK_TIME))
+			friendly = bool(d.get("ff", false))
 			if first:
 				_set_screen("pick")
+		"opts":
+			teams_on = bool(d.get("teams", false))
+			friendly = bool(d.get("ff", false))
 		"rematch_state":
 			rematch = []
 			for id in d.get("ids", []):
@@ -483,19 +600,38 @@ func _on_relay(from: int, d: Dictionary) -> void:
 # ---------------------------------------------------------------- partida
 
 func _host_start() -> void:
+	var teams := _team_match()
+	if teams and not Net.is_queue:
+		# bots completam o time menor
+		var each := maxi(_team_count(1), _team_count(2))
+		for t in [1, 2]:
+			while _team_count(t) < each:
+				_add_bot(t)
+	# com times, o azul vem primeiro (lado esquerdo do mapa e do placar)
+	var list: Array = seats.duplicate()
+	if teams:
+		list = seats.filter(func(s): return int(s["team"]) == 1)
+		list.append_array(seats.filter(func(s): return int(s["team"]) == 2))
 	var players: Array = []
-	for i in seats.size():
-		var s: Dictionary = seats[i]
+	var in_team := [0, 0, 0]
+	for i in list.size():
+		var s: Dictionary = list[i]
 		var c := int(s["cur"])
 		if c >= main.RANDOM_ID:
 			c = randi() % 16
+		var t := int(s["team"])
+		var col: Color = main.COLORS[i % main.COLORS.size()]
+		if t > 0:
+			col = main.TEAM_COLORS[t][in_team[t] % 3]
+			in_team[t] += 1
 		players.append({"peer": s["peer"], "local": s["local"], "name": s["name"], "bot": s["bot"], "char": c,
-			"color": main.COLORS[i % main.COLORS.size()]})
+			"color": col, "team": t})
 	var proc: Variant = null
 	if Stages.is_proc(stage_pick):
 		Stages.regenerate()
 		proc = Stages.get_stage(stage_pick)
-	var cfg := {"players": players, "stage": stage_pick, "pal": Stages.random_palette(), "proc": proc}
+	var cfg := {"players": players, "stage": stage_pick, "pal": Stages.random_palette(), "proc": proc,
+		"ff": teams and friendly}
 	_send_packet(PKT_START, NetSync.pack(cfg))
 	_begin_match(cfg, true)
 
@@ -522,13 +658,17 @@ func _begin_match(cfg: Dictionary, host: bool) -> void:
 	Art.pal = Stages.palette(main.pal_id)
 	main.stage.load_stage(sid)
 	var players: Array = cfg["players"]
-	var sp: Array = main._spawns(players.size())
+	var sp: Array = main._spawns(players.size()).duplicate()
+	if players.any(func(p): return int(p.get("team", 0)) > 0):
+		sp.sort_custom(func(a, b): return a.x < b.x)
 	for i in players.size():
 		var p: Dictionary = players[i]
 		var bot := int(p["bot"])
 		var f = FighterScript.new()
 		f.setup(i + 1, "net" if bot == 0 else "", clampi(int(p["char"]), 0, 15), p["color"])
 		f.tag_name = String(p["name"])
+		f.team = int(p.get("team", 0))
+		f.friendly_fire = bool(cfg.get("ff", false))
 		if not host:
 			f.puppet = true
 		elif bot > 0:
@@ -557,6 +697,11 @@ func _begin_match(cfg: Dictionary, host: bool) -> void:
 		main.items.set_physics_process(false)
 	main.feed.clear()
 	main.feed.append({"text": "Mapa: %s" % Stages.get_stage(sid)["name"], "color": GOLD, "t": -2.0})
+	for p in players:
+		if int(p["peer"]) == Net.my_id and int(p["bot"]) == 0 and int(p.get("team", 0)) > 0:
+			var t := int(p["team"])
+			main.feed.append({"text": "%s: time %s%s" % [p["name"], main.TEAM_NAMES[t],
+				" (fogo amigo!)" if bool(cfg.get("ff", false)) else ""], "color": main.TEAM_COLORS[t][0], "t": -2.0})
 	main.msg.text = ""
 	main.hint.text = ""
 	main.st = main.S.FIGHT
@@ -821,6 +966,9 @@ func _pick_input() -> void:
 			if _just(l, "special") or _just(l, "shield"):
 				_set_seat(i, c, false)
 			continue
+		if _just(l, "shield"):
+			_ask_switch(i)
+			continue
 		var n := c
 		if c == main.RANDOM_ID:
 			if _just(l, "up"):
@@ -887,7 +1035,7 @@ func _buttons() -> Array:
 	match screen:
 		"hub":
 			b.append({"id": "queue", "rect": Rect2(90, 140, 640, 140), "text": "ENCONTRAR PARTIDA", "main": true,
-				"sub": "Entre na fila: 1x1 ou Livre"})
+				"sub": "Entre na fila: 1x1, 2x2, 3x3 ou Livre"})
 			b.append({"id": "create", "rect": Rect2(90, 300, 640, 84), "text": "CRIAR SALA PRIVADA",
 				"sub": "Gera um código para chamar amigos (até 6)"})
 			b.append({"id": "join", "rect": Rect2(490, 436, 240, 56), "text": "ENTRAR"})
@@ -902,13 +1050,14 @@ func _buttons() -> Array:
 				"sub": "No mesmo PC" if devices.size() < 2 else Inputs.name_of(devices[1])})
 			b.append({"id": "back", "rect": Rect2(90, 622, 200, 52), "text": "VOLTAR"})
 		"queue":
-			var two := devices.size() > 1
-			b.append({"id": "size_1v1", "rect": Rect2(80, 140, 265, 110), "text": "1x1", "sub": "Só 1 por PC" if two else "Duelo",
-				"sel": queue_size == "1v1" and not two, "off": two})
-			b.append({"id": "size_2v2", "rect": Rect2(363, 140, 265, 110), "text": "2x2", "sub": "Em breve", "off": true})
-			b.append({"id": "size_3v3", "rect": Rect2(646, 140, 265, 110), "text": "3x3", "sub": "Em breve", "off": true})
-			b.append({"id": "size_ffa", "rect": Rect2(929, 140, 265, 110), "text": "Livre", "sub": "Todos contra todos",
-				"sel": queue_size == "ffa" or two})
+			var subs := {"1v1": "Duelo", "2v2": "Duplas", "3v3": "Trios", "ffa": "Todos contra todos"}
+			var k := 0
+			for size in ["1v1", "2v2", "3v3", "ffa"]:
+				var ok := _size_ok(size)
+				var why := "Só sozinho" if size == "1v1" else "Grupo grande demais"
+				b.append({"id": "size_" + size, "rect": Rect2(80 + k * 283, 140, 265, 110), "text": SIZE_NAMES[size],
+					"sub": subs[size] if ok else why, "sel": queue_size == size and ok, "off": not ok})
+				k += 1
 			b.append({"id": "mode", "rect": Rect2(80, 326, 360, 110), "text": "Clássico", "sub": "3 vidas, itens ligados", "sel": true})
 			b.append({"id": "w_train", "rect": Rect2(330, 490, 250, 54), "text": "Treinar", "sel": train_wait})
 			b.append({"id": "w_wait", "rect": Rect2(600, 490, 250, 54), "text": "Só esperar", "sel": not train_wait})
@@ -926,20 +1075,34 @@ func _buttons() -> Array:
 		"room":
 			b.append({"id": "start", "rect": Rect2(790, 622, 400, 62), "text": "COMEÇAR", "main": true,
 				"off": not Net.is_host() or _seat_count() < 2})
-			b.append({"id": "copy", "rect": Rect2(860, 146, 280, 48), "text": "CÓDIGO COPIADO!" if _copied > 0.0 else "COPIAR CÓDIGO"})
-			b.append({"id": "back", "rect": Rect2(90, 626, 200, 52), "text": "SAIR"})
+			b.append({"id": "copy", "rect": Rect2(860, 118, 300, 46), "text": "CÓDIGO COPIADO!" if _copied > 0.0 else "COPIAR CÓDIGO"})
+			b.append({"id": "party", "rect": Rect2(860, 174, 300, 46), "text": "BUSCAR COM O GRUPO",
+				"off": not Net.is_host() or Net.peers.size() < 2})
+			b.append({"id": "format", "rect": Rect2(306, 628, 210, 50), "text": "TIMES: %s" % ("SIM" if teams_on else "NÃO"),
+				"off": not Net.is_host()})
+			b.append({"id": "ff", "rect": Rect2(532, 628, 220, 50), "text": "FOGO AMIGO: %s" % ("SIM" if friendly else "NÃO"),
+				"off": not Net.is_host() or not teams_on})
+			b.append({"id": "back", "rect": Rect2(90, 628, 200, 50), "text": "SAIR"})
 		"pick":
 			var i := _mouse_seat()
 			var ready := i >= 0 and bool(seats[i]["ready"])
 			b.append({"id": "ready", "rect": Rect2(720, 580, 520, 62), "text": "CANCELAR PRONTO" if ready else "PRONTO!", "main": not ready})
 			b.append({"id": "back", "rect": Rect2(720, 654, 200, 44), "text": "SAIR"})
+			if _team_match():
+				b.append({"id": "ff", "rect": Rect2(940, 654, 300, 44), "text": "FOGO AMIGO: %s" % ("SIM" if friendly else "NÃO"),
+					"off": not Net.is_host()})
+				if not Net.is_queue:
+					b.append({"id": "swap", "rect": Rect2(1068, 510, 160, 46), "text": "TROCAR TIME"})
 		"match":
 			if main.st == main.S.OVER:
 				var mine := rematch.has(Net.my_id)
 				b.append({"id": "rematch", "rect": Rect2(400, 330, 480, 62), "main": not mine,
 					"text": "REVANCHE  (%d/%d)" % [rematch.size(), _voters().size()], "off": mine})
 				if Net.is_queue:
-					b.append({"id": "again", "rect": Rect2(400, 406, 480, 62), "text": "OUTRA PARTIDA"})
+					var again := "OUTRA PARTIDA"
+					if Net.party_size > 1:
+						again = "OUTRA PARTIDA COM O GRUPO" if Net.party_leader else "SAIR DO GRUPO E PROCURAR"
+					b.append({"id": "again", "rect": Rect2(400, 406, 480, 62), "text": again})
 				b.append({"id": "leave", "rect": Rect2(400, 482, 480, 58), "text": "SAIR"})
 			else:
 				b.append({"id": "leave_ask", "rect": Rect2(1110, 12, 150, 40), "text": "SAIR"})
@@ -971,10 +1134,34 @@ func _press(id: String) -> void:
 			Sfx.play("menu_ok")
 			_read_profile()
 			info = ""
+			party_mode = false
+			_fix_size()
 			_set_screen("queue")
 		"create":
 			Sfx.play("menu_ok")
+			teams_on = false
+			friendly = false
 			_request("create")
+		"party":
+			if Net.is_host() and Net.peers.size() >= 2:
+				Sfx.play("menu_ok")
+				info = ""
+				party_mode = true
+				_fix_size()
+				_set_screen("queue")
+		"format", "ff":
+			if Net.is_host():
+				Sfx.play("menu_ok")
+				if id == "format":
+					teams_on = not teams_on
+				else:
+					friendly = not friendly
+				if screen == "pick":
+					_send_lobby()
+				else:
+					_send_opts()
+		"swap":
+			_ask_switch(_mouse_seat())
 		"join":
 			if _code.text.strip_edges().length() < 5:
 				info = "Digite o código de 5 letras."
@@ -997,7 +1184,7 @@ func _press(id: String) -> void:
 				join_step = 1
 				info = "P1: aperte ATAQUE no seu teclado ou controle  (Esc cancela)"
 				_opened_frame = Engine.get_process_frames()
-		"size_1v1", "size_ffa":
+		"size_1v1", "size_2v2", "size_3v3", "size_ffa":
 			Sfx.play("menu_ok")
 			queue_size = id.trim_prefix("size_")
 		"w_train", "w_wait":
@@ -1059,7 +1246,8 @@ func _press(id: String) -> void:
 					main._go_title()
 				"queue":
 					info = ""
-					_set_screen("hub")
+					_set_screen("room" if party_mode else "hub")
+					party_mode = false
 				"search":
 					_cancel_search()
 				_:
@@ -1169,6 +1357,10 @@ func _draw_queue() -> void:
 	_t("Modos especiais (eventos do dia): em breve.", Vector2(470, 388), 20, Color(1, 1, 1, 0.75))
 	_t("Enquanto procura:", Vector2(80, 525), 22)
 	_t("Região: %s" % _region(), Vector2(880, 525), 18, Color(1, 1, 1, 0.75))
+	if party_mode:
+		_t("Grupo de %d jogadores: nas filas 2x2 e 3x3 ficam no mesmo time." % _company(), Vector2(80, 286), 18, GREEN)
+	elif queue_size == "2v2" or queue_size == "3v3":
+		_t("Times azul e vermelho. O dono da partida escolhe o fogo amigo.", Vector2(80, 286), 18, GREEN)
 	if info != "":
 		_tc(info, 574, 20, GOLD)
 
@@ -1187,7 +1379,7 @@ func _draw_search() -> void:
 	_tc("PROCURANDO PARTIDA...", 110, 50)
 	_tc("%s  ·  Clássico  ·  %s" % [SIZE_NAMES.get(queue_size, queue_size), _region()], 160, 24, GOLD)
 	_tc("%d:%02d" % [int(search_t) / 60, int(search_t) % 60], 260, 80)
-	var need: int = queue_info.get("need", 2 if queue_size == "1v1" else 6)
+	var need: int = queue_info.get("need", SIZE_NEED.get(queue_size, 6))
 	var have: int = queue_info.get("waiting", devices.size())
 	var w := 150.0
 	var x0 := 640.0 - (need * w + (need - 1) * 14.0) / 2.0
@@ -1241,11 +1433,11 @@ func _draw_room() -> void:
 			tag += " (você)" if l == 0 else " (mesmo PC)"
 		_t(tag, Vector2(r.position.x + 160.0, r.position.y + 102.0), 17, GREEN)
 	var ping := "" if Net.ping_ms < 0 else "Ping com o servidor: %d ms" % Net.ping_ms
-	_tc(ping, 606, 18, Color(1, 1, 1, 0.75))
+	_tc(ping, 590, 16, Color(1, 1, 1, 0.75))
 	if info != "":
-		_tc(info, 664, 20, GOLD)
+		_tc(info, 614, 18, GOLD)
 	elif not Net.is_host():
-		_t("Aguardando o dono começar...", Vector2(430, 664), 22)
+		_tc("Aguardando o dono começar...", 614, 18)
 
 
 func _draw_pick() -> void:
@@ -1275,7 +1467,9 @@ func _draw_pick() -> void:
 	for i in seats.size():
 		var s: Dictionary = seats[i]
 		var r := Rect2(720, 96.0 + i * 66.0, 520, 60)
-		Art.rrect(self, r, 24.0, PANEL, main.COLORS[i % main.COLORS.size()], 3.0, 6)
+		var t := int(s["team"])
+		Art.rrect(self, r, 24.0, PANEL, main.TEAM_COLORS[t][0] if t > 0 else main.COLORS[i % main.COLORS.size()],
+			4.0 if t > 0 else 3.0, 6)
 		var c := int(s["cur"])
 		var name_c := "Aleatório" if c >= main.RANDOM_ID else String(chars[c]["name"])
 		if c < main.RANDOM_ID:
@@ -1284,12 +1478,17 @@ func _draw_pick() -> void:
 		var who := String(s["name"])
 		if int(s["bot"]) == 0 and int(s["peer"]) == Net.my_id:
 			who += " (você)" if int(s["local"]) == 0 else " (mesmo PC)"
-		_t(who, Vector2(r.position.x + 92.0, r.position.y + 38.0), 20, Color.WHITE, 196.0)
+		_t(who, Vector2(r.position.x + 92.0, r.position.y + (28.0 if t > 0 else 38.0)), 20, Color.WHITE, 196.0)
+		if t > 0:
+			_t("TIME %s" % main.TEAM_NAMES[t], Vector2(r.position.x + 92.0, r.position.y + 50.0), 14, main.TEAM_COLORS[t][0])
 		_t("%s · %s" % [name_c, "pronto" if s["ready"] else "escolhendo..."], Vector2(r.position.x + 290.0, r.position.y + 38.0), 15,
 			GREEN if s["ready"] else Color(1, 1, 1, 0.75), 218.0, HORIZONTAL_ALIGNMENT_RIGHT)
 	Art.rrect(self, Rect2(720, 498, 520, 70), 24.0, PANEL, Color(1, 1, 1, 0.25), 2.0, 8)
 	var kind := "Sala privada" if not Net.is_queue else String(SIZE_NAMES.get(Net.queue_size, Net.queue_size))
-	_t("%s · Clássico · itens ligados" % kind, Vector2(742, 526), 18)
+	var teams := _team_match()
+	_t("%s · Clássico · %s" % [kind, "times" if teams else "itens ligados"], Vector2(742, 526), 18)
+	if teams and not Net.is_queue:
+		_t("ESCUDO troca de time · bots completam o menor", Vector2(52, 600), 18, GREEN)
 	_t("Mapa (aleatório): %s" % Stages.get_stage(stage_pick)["name"], Vector2(742, 556), 18)
 
 

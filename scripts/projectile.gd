@@ -30,6 +30,11 @@ func _owner_ok() -> bool:
 	return owner_f != null and is_instance_valid(owner_f)
 
 
+## Parceiro do dono sem fogo amigo: o projétil passa direto (e não explode nele).
+func _spares(f: Node) -> bool:
+	return _owner_ok() and owner_f.spares(f)
+
+
 func _physics_process(delta: float) -> void:
 	age += delta
 	queue_redraw()
@@ -62,7 +67,7 @@ func _physics_process(delta: float) -> void:
 	if arm > 0.0:
 		return
 	for f in get_tree().get_nodes_in_group("fighters"):
-		if f == owner_f or f.eliminated or f.respawn_t > 0.0:
+		if f == owner_f or _spares(f) or f.eliminated or f.respawn_t > 0.0:
 			continue
 		if not f.body_rect().grow(r).has_point(position):
 			continue
@@ -91,7 +96,7 @@ func _home(delta: float) -> void:
 	var best: Node = null
 	var bd := 1e9
 	for f in get_tree().get_nodes_in_group("fighters"):
-		if f == owner_f or f.eliminated or f.respawn_t > 0.0:
+		if f == owner_f or (_owner_ok() and owner_f.ally_of(f)) or f.eliminated or f.respawn_t > 0.0:
 			continue
 		var d := position.distance_to(f.global_position)
 		if d < bd:

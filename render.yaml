@@ -1,0 +1,13 @@
+# Blueprint do Render: hospeda o servidor de salas e filas (pasta server/).
+# Passo a passo em server/README.md.
+services:
+  - type: web
+    name: super-smash-balls
+    runtime: node
+    plan: free
+    region: virginia          # a região do Render mais perto do Brasil
+    branch: main
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
