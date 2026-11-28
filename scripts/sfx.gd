@@ -16,6 +16,8 @@ const CACHE_DIR := "user://audio_cache"
 const CACHE_VER := 2
 
 var enabled := true
+var recording := false        # online (host): guarda os sons para os outros jogadores
+var rec: Array = []
 var music_lvl := 7           # 0..10
 var sfx_lvl := 8             # 0..10
 
@@ -134,6 +136,8 @@ func set_sfx_level(l: int) -> void:
 # ---------------------------------------------------------------- reprodução
 
 func play(id: String, vol := 1.0) -> void:
+	if recording and not id.begins_with("menu"):
+		rec.append(["s", id, vol])
 	if not enabled:
 		return
 	_mutex.lock()

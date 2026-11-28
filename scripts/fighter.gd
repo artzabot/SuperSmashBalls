@@ -117,6 +117,10 @@ var floor_vis := false
 
 # IA e contadores (usados pela IA e pelos tutoriais)
 var ai = null             # controlador de IA (ai.gd) ou null
+var remote = null         # online: controle virtual (netpad.gd) no host, ou null
+var puppet := false       # online (convidado): só exibe o estado que vem do host
+var puppet_floor := false
+var tag_name := ""        # online: apelido mostrado no lugar de "P1"
 var used_slots: Dictionary = {}
 var jumps_used := 0
 var air_jumps := 0
@@ -308,6 +312,8 @@ func _held(a: String) -> bool:
 		return false
 	if ai != null:
 		return ai.held.get(a, false)
+	if remote != null:
+		return remote.held.get(_rm(a), false)
 	return prefix != "" and Input.is_action_pressed(prefix + "_" + _rm(a))
 
 
@@ -316,6 +322,8 @@ func _just(a: String) -> bool:
 		return false
 	if ai != null:
 		return ai.just.get(a, false)
+	if remote != null:
+		return remote.just.get(_rm(a), false)
 	return prefix != "" and Input.is_action_just_pressed(prefix + "_" + _rm(a))
 
 
@@ -324,6 +332,8 @@ func _axis_x() -> float:
 		return 0.0
 	if ai != null:
 		return (1.0 if ai.held.get("right", false) else 0.0) - (1.0 if ai.held.get("left", false) else 0.0)
+	if remote != null:
+		return (1.0 if remote.held.get(_rm("right"), false) else 0.0) - (1.0 if remote.held.get(_rm("left"), false) else 0.0)
 	if prefix == "":
 		return 0.0
 	return Input.get_axis(prefix + "_" + _rm("left"), prefix + "_" + _rm("right"))
@@ -1438,7 +1448,7 @@ func _draw() -> void:
 	var syy := 1.0 - squash
 	var bob := 0.0
 	var xoff := 0.0
-	var on_fl := is_on_floor()
+	var on_fl := puppet_floor if puppet else is_on_floor()
 	var attacking_now := not cur_move.is_empty()
 	if not on_fl:
 		# no ar: estica na direção do movimento (mais na queda rápida)
@@ -1526,13 +1536,16 @@ func _draw() -> void:
 
 	# etiqueta com o nome
 	var tag := "P%d" % pid
-	if ai != null:
+	if tag_name != "":
+		tag = tag_name
+	elif ai != null:
 		tag = "CPU Nv%d" % ai.level
 	elif prefix == "":
 		tag = "BONECO"
 	var ty := -body.y / 2.0 - 27.0
-	Art.rrect(self, Rect2(-31.0, ty, 62.0, 19.0), 9.0, Color(color.darkened(0.45), 0.85), Color(color, 0.9), 1.5)
-	draw_string(Art.font(), Vector2(-31.0, ty + 14.0), tag, HORIZONTAL_ALIGNMENT_CENTER, 62.0, 12, Color.WHITE)
+	var tw := maxf(62.0, Art.font().get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 14.0)
+	Art.rrect(self, Rect2(-tw / 2.0, ty, tw, 19.0), 9.0, Color(color.darkened(0.45), 0.85), Color(color, 0.9), 1.5)
+	draw_string(Art.font(), Vector2(-tw / 2.0, ty + 14.0), tag, HORIZONTAL_ALIGNMENT_CENTER, tw, 12, Color.WHITE)
 	# barra de mana
 	var bw := maxf(body.x + 8.0, 40.0)
 	var by := -body.y / 2.0 - 38.0

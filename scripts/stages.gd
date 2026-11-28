@@ -451,6 +451,11 @@ static func regenerate() -> void:
 	all()[count() - 1] = _gen()
 
 
+## Online: o convidado usa o mapa procedural gerado pelo host.
+static func set_proc(data: Dictionary) -> void:
+	all()[count() - 1] = data
+
+
 const HZ_NAMES := {"saw": "Serra", "laser": "Laser", "meteor": "Meteoros", "wind": "Vento", "geyser": "Gêiser",
 	"conveyor": "Esteira", "electric": "Choque", "cannon": "Canhões", "mines": "Minas", "lightning": "Raios",
 	"snowball": "Neve", "bumper": "Bumper", "pendulum": "Pêndulo", "stalactite": "Estalactites", "stomp": "Pé gigante",

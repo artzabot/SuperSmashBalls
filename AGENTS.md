@@ -8,8 +8,8 @@ Guia para agentes (e pessoas) que vão mexer neste projeto.
 
 - Resolução base 1280×720, `stretch mode = canvas_items`, aspecto mantido.
 - Cena principal: `main.tscn` (um `Node2D` com `scripts/main.gd`).
-- Autoloads: `Inputs` → `scripts/inputs.gd`, `Sfx` → `scripts/sfx.gd` (música e efeitos sonoros procedurais).
-- Sem repositório git neste diretório.
+- Autoloads: `Inputs` → `scripts/inputs.gd`, `Sfx` → `scripts/sfx.gd` (música e efeitos sonoros procedurais), `Net` → `scripts/net.gd` (conexão online).
+- Repositório git (`danielzt/SuperSmashBalls`).
 
 ## Como rodar
 
@@ -23,6 +23,7 @@ Guia para agentes (e pessoas) que vão mexer neste projeto.
 - **Modos** (`main.mode`): `versus` (até 6 lutadores, `MAX_PLAYERS`: humanos + CPUs, 3 vidas), `training` (vidas infinitas, boneco parado ou CPU nível 1–9), `tutorial1` (básico) e `tutorial2` (avançado).
 - **Modos de jogo do Versus** (linha "Modo de jogo" na configuração, `main.rule`): Clássico, Frenético (tudo mais rápido: flags de ritmo em `fighter.gd`, `items.rate`, `stage.rate`), Mutadores (1 de 10 por partida: `MUTATORS` em main.gd), Morte Súbita, Caos (mutador novo a cada 15 s) e Caça aos KOs (90 s, vence quem tiver mais KOs). Os efeitos dos mutadores ficam em flags de `fighter.gd` (`dmg_taken`, `push_only`, `swap_ctl`, `invis_mode`, `wind_force`, `run_mult`, `max_mana`) e em `Art.grav/fric`; o filtro Gameboy é um shader em `main.gd`.
 - **Partida Infinita** é uma opção à parte (linha na configuração, `cfg_inf`/`inf_run`) que vale para qualquer modo: ao fim de cada rodada o vencedor aparece e a próxima começa com outro mapa, outras cores e outra música.
+- **Online** (etapas 1 e 2 de 6): menu título > ONLINE. Filas 1x1 e Livre (o servidor junta por estado, depois país, depois qualquer lugar; aos 30 s completa com bots: 2 no 1x1, 4 na Livre), treino enquanto procura, sala privada com código (até 6), até 2 jogadores no mesmo PC (assentos "peer:local"). O host roda a partida inteira; os outros enviam os botões (`netpad.gd`) e exibem fotos do estado 30x/s (`netsync.gd`, genérica: variáveis dos scripts, só o que mudou); sons e efeitos são gravados no host (`recording`) e repetidos. Quem sai no meio da luta vira bot; se o host sai, a partida fecha. `main.net_role` = "host"/"client"/""; sem pausa, trapaças nem conquistas online. Faltam: times (2x2, 3x3, fogo amigo, grupo na fila), troca de host, eventos/mensagens rápidas/conquistas online e **hospedar o servidor** (o site publicado aponta para `ws://localhost:8080` até lá).
 - **Pausa**: na luta, Start/Options (ou Esc/Select) pausa o jogo (`get_tree().paused`; `main` roda sempre, lutadores/mapa/itens/projéteis são PAUSABLE, a música continua) e abre o menu: voltar, volumes, zerar (treino), pular passo (tutorial), TRAPAÇAS (`CHEATS`, `_cheat`, `_cheat_tick`; partida com trapaça não conta para conquistas) e sair (`_pause_items`, `_draw_pause`).
 - **Botão Y**: especial único de cada personagem (`moves["ult"]`, com recarga, sem mana).
 - **16 personagens** + opção "Aleatório" (`RANDOM_ID = 16`): Equilibrado, Velocista, Tanque, Grappler, Zoner, Espadachim, Ninja, Aéreo, Mago, Tecnológico, Capoeirista, Trapper, Suporte, Mímico, Assassino, Duelista.
@@ -36,6 +37,10 @@ Guia para agentes (e pessoas) que vão mexer neste projeto.
 ```
 main.tscn / project.godot
 scripts/
+  online.gd       Telas online (entrada, sala, personagem) e a partida em rede.
+  net.gd          Autoload `Net`: WebSocket com o servidor (único arquivo que sabe o transporte).
+  netpad.gd       Controle virtual (máscara de botões) usado pelo host.
+  netsync.gd      Foto/aplicação do estado da partida. Campo novo que guarde objeto que não seja lutador chega como null no convidado.
   main.gd         Máquina de estados do jogo (enum S: TITLE, CONFIG, CONNECT, SELECT, FIGHT, OVER, STAGE),
                   menus, HUD, criação de lutadores, feed de golpes, mouse e controle nos menus.
   fighter.gd      CharacterBody2D: física, movimento, estados (hitstun, escudo, invencibilidade…),
@@ -91,6 +96,11 @@ Cenas em `tests/` (rodar com `Godot --path . res://tests/<nome>.tscn`; as marcad
 | `bench.tscn` | Benchmark de FPS por mapa (precisa de janela): `-- mapa1,mapa2` |
 | `capture.tscn` | Captura de telas |
 | `../tests_pad.tscn` | Teste de controle/gamepad |
+
+| `test_netsync.tscn` | Sincronização online em todos os mapas, sem rede (headless) |
+| `test_online.tscn` | Duas instâncias + servidor local: `-- host <pasta>` e `-- guest <pasta>` com `--servidor=ws://localhost:8080`; suba o servidor com `BOT_WAIT=4` |
+
+Servidor: `Iniciar Servidor Online.bat` (testes: `npm test` em `server/`). Para jogar sozinho no mesmo PC, abra o jogo duas vezes.
 
 Após mudanças em golpes, IA, mapas ou física, rode ao menos `test.tscn` e `test_stages.tscn`.
 
