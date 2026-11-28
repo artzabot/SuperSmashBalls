@@ -6,6 +6,13 @@ const Art := preload("res://scripts/art.gd")
 var parts: Array = []
 var shake := 0.0
 var cam: Camera2D
+var recording := false   # online (host): guarda os efeitos para os outros jogadores
+var rec: Array = []
+
+
+func _rec(method: String, args: Array) -> void:
+	if recording:
+		rec.append(["f", method, args])
 
 
 func _ready() -> void:
@@ -38,6 +45,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- efeitos (chamados por call_group)
 
 func hit_fx(pos: Vector2, col: Color, dmg: float) -> void:
+	_rec("hit_fx", [pos, col, dmg])
 	var n := 7 + int(minf(dmg, 20.0))
 	for i in n:
 		var a := randf() * TAU
@@ -56,6 +64,7 @@ func hit_fx(pos: Vector2, col: Color, dmg: float) -> void:
 
 
 func swing_fx(pos: Vector2, dir: Vector2, col: Color, size: float) -> void:
+	_rec("swing_fx", [pos, dir, col, size])
 	for i in 4:
 		var v := dir * randf_range(80.0, 220.0) + Vector2(randf_range(-60.0, 60.0), randf_range(-90.0, 90.0))
 		_add(pos + Vector2(randf_range(-size, size) * 0.4, randf_range(-size, size) * 0.4), v, randf_range(0.18, 0.32),
@@ -63,6 +72,7 @@ func swing_fx(pos: Vector2, dir: Vector2, col: Color, size: float) -> void:
 
 
 func poof_fx(pos: Vector2, col: Color) -> void:
+	_rec("poof_fx", [pos, col])
 	_add(pos, Vector2.ZERO, 0.3, col, 46.0, "ring")
 	for i in 8:
 		var a := randf() * TAU
@@ -71,6 +81,7 @@ func poof_fx(pos: Vector2, col: Color) -> void:
 
 
 func shock_fx(pos: Vector2, col: Color, radius: float) -> void:
+	_rec("shock_fx", [pos, col, radius])
 	_add(pos, Vector2.ZERO, 0.4, col, radius, "ring")
 	_add(pos, Vector2.ZERO, 0.28, Color.WHITE, radius * 0.7, "ring")
 	var n := 10 + int(radius / 20.0)
@@ -81,7 +92,11 @@ func shock_fx(pos: Vector2, col: Color, radius: float) -> void:
 
 
 func boom_fx(pos: Vector2, col: Color, radius: float) -> void:
+	_rec("boom_fx", [pos, col, radius])
+	var was := recording
+	recording = false
 	shock_fx(pos, col, radius)
+	recording = was
 	_add(pos, Vector2.ZERO, 0.25, Color(1, 0.9, 0.6, 0.85), radius * 0.6, "puff")
 	for i in 10:
 		var a := randf() * TAU
@@ -90,11 +105,13 @@ func boom_fx(pos: Vector2, col: Color, radius: float) -> void:
 
 
 func trail_fx(pos: Vector2, col: Color) -> void:
+	_rec("trail_fx", [pos, col])
 	_add(pos, Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0)), randf_range(0.2, 0.4),
 		Color.WHITE.lerp(col, 0.5), randf_range(3.0, 6.0), "star", 0.0, 3.0)
 
 
 func block_fx(pos: Vector2) -> void:
+	_rec("block_fx", [pos])
 	_add(pos, Vector2.ZERO, 0.25, Color(0.5, 0.8, 1.0), 40.0, "ring")
 	for i in 5:
 		var a := randf() * TAU
@@ -102,6 +119,7 @@ func block_fx(pos: Vector2) -> void:
 
 
 func dust_fx(pos: Vector2, n: int) -> void:
+	_rec("dust_fx", [pos, n])
 	for i in n:
 		var dir := -1.0 if i % 2 == 0 else 1.0
 		_add(pos + Vector2(randf_range(-6.0, 6.0), 0.0), Vector2(dir * randf_range(30.0, 110.0), randf_range(-60.0, -15.0)),
@@ -109,6 +127,7 @@ func dust_fx(pos: Vector2, n: int) -> void:
 
 
 func ko_fx(pos: Vector2, col: Color) -> void:
+	_rec("ko_fx", [pos, col])
 	var p := Vector2(clampf(pos.x, 24.0, 1256.0), clampf(pos.y, 24.0, 696.0))
 	for i in 34:
 		var a := randf() * TAU
@@ -121,6 +140,7 @@ func ko_fx(pos: Vector2, col: Color) -> void:
 
 
 func respawn_fx(pos: Vector2, col: Color) -> void:
+	_rec("respawn_fx", [pos, col])
 	for i in 16:
 		var a := randf() * TAU
 		_add(pos, Vector2(cos(a), sin(a)) * randf_range(60.0, 240.0), randf_range(0.4, 0.8),

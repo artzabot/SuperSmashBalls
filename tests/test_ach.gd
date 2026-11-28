@@ -55,7 +55,7 @@ func _ready() -> void:
 		await get_tree().physics_frame
 		t += 1
 	# telas
-	main.title_sel = 4
+	main.title_sel = 5
 	main._go_title()
 	main._title_confirm()
 	for i in 5:

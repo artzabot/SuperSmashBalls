@@ -11,6 +11,7 @@ const StageScript := preload("res://scripts/stage.gd")
 const ItemsScript := preload("res://scripts/items.gd")
 const Stages := preload("res://scripts/stages.gd")
 const Ach := preload("res://scripts/achievements.gd")
+const OnlineScript := preload("res://scripts/online.gd")
 const MAX_PLAYERS := 6
 const COLORS := [Color("e74c3c"), Color("3498db"), Color("2ecc71"), Color("f1c40f"), Color("b46bd6"), Color("ff8a3d")]
 ## Extras: frases (Splash Text) sorteadas no título, no lugar de "arena de luta".
@@ -23,7 +24,7 @@ const SPLASHES := [
 	"Rolando para a vitória!", "Foi só um empurrãozinho!", "Fora do mapa, fora do jogo!", "39 mapas de pura loucura!",
 	"16 bolas, uma só vencedora!", "Trapaça não vale conquista!", "Ninguém sobrevive ao Caos!", "Treine antes de chorar!",
 	"Só mais uma partida...", "Pause e respire fundo!"]
-const TITLE_OPTS := ["VERSUS", "TREINO", "TUTORIAL BÁSICO", "TUTORIAL AVANÇADO", "CONQUISTAS"]
+const TITLE_OPTS := ["ONLINE", "VERSUS", "TREINO", "TUTORIAL BÁSICO", "TUTORIAL AVANÇADO", "CONQUISTAS"]
 const GRID_ORIGIN := Vector2(50, 120)
 const CELL := Vector2(150, 100)
 const RANDOM_ID := 16                          # "personagem" especial: sorteia um dos 16
@@ -32,7 +33,7 @@ const SG_ORIGIN := Vector2(40, 80)            # tela de mapas: grade 8 x 5
 const SG_CELL := Vector2(150, 86)
 const SG_COLS := 8
 
-enum S { TITLE, CONFIG, CONNECT, SELECT, FIGHT, OVER, STAGE, ACH }
+enum S { TITLE, CONFIG, CONNECT, SELECT, FIGHT, OVER, STAGE, ACH, ONLINE }
 
 ## Tela de conquistas: grade 3 colunas, 7 linhas visíveis, rolagem por linha.
 const ACH_COLS := 3
@@ -161,6 +162,9 @@ var ach_row := 0                   # conquistas: primeira linha visível (alvo d
 var ach_scroll := 0.0              # rolagem suavizada, em linhas
 var _ach_prev: Dictionary = {}     # conquistas: foto dos contadores de cada lutador humano
 var _ach_acc := 0.0
+var online: Node2D                # telas e partida online (online.gd)
+var net_role := ""                # partida online: "host", "client" ou "" (offline)
+var fxlayer: Node2D
 
 
 func _notification(what: int) -> void:
@@ -184,7 +188,11 @@ func _ready() -> void:
 	add_child(fxl)
 	for n in [backdrop, stage, items, fxl]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
+	fxlayer = fxl
 	_build_hud()
+	online = OnlineScript.new()
+	online.main = self
+	add_child(online)
 	_go_title()
 
 
@@ -252,7 +260,9 @@ func _is_tutorial() -> bool:
 
 func _on_move_used(f: Node, text: String) -> void:
 	var who := "P%d" % f.pid
-	if f.ai != null:
+	if f.tag_name != "":
+		who = f.tag_name
+	elif f.ai != null:
 		who = "CPU %d" % f.pid
 	elif f.prefix == "":
 		who = "BONECO"
@@ -271,7 +281,7 @@ func _process(delta: float) -> void:
 	for e in feed:
 		e["t"] = float(e["t"]) + delta
 	feed = feed.filter(func(e): return float(e["t"]) < 3.2)
-	if st == S.FIGHT:
+	if st == S.FIGHT and net_role == "":
 		if paused:
 			_pause_menu()
 			btn_layer.queue_redraw()
@@ -283,10 +293,10 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("start") or Input.is_action_just_pressed("menu_back"):
 			_open_pause()
 			return
-	if Input.is_action_just_pressed("menu_back") and st != S.TITLE and st != S.FIGHT:
+	if Input.is_action_just_pressed("menu_back") and st != S.TITLE and st != S.FIGHT and net_role == "" and st != S.ONLINE:
 		Sfx.play("menu_voltar")
 		_go_title()
-	if st != S.FIGHT and (Inputs.any_just("up") != "" or Inputs.any_just("down") != "" \
+	if st != S.FIGHT and st != S.ONLINE and net_role == "" and (Inputs.any_just("up") != "" or Inputs.any_just("down") != "" \
 			or Inputs.any_just("left") != "" or Inputs.any_just("right") != ""):
 		Sfx.play("menu_mover")
 	match st:
@@ -301,11 +311,13 @@ func _process(delta: float) -> void:
 		S.STAGE:
 			_stage_select()
 		S.FIGHT:
-			_fight(delta)
-			_cheat_tick()
-			_ach_tick(delta)
+			if net_role != "client":   # online: o convidado recebe tudo do host
+				_fight(delta)
+				_cheat_tick()
+				_ach_tick(delta)
 		S.OVER:
-			_over()
+			if net_role == "":
+				_over()
 		S.ACH:
 			_ach_screen()
 	_update_audio()
@@ -343,6 +355,8 @@ func _confirm_pressed() -> bool:
 
 
 func _go_title() -> void:
+	if online != null:
+		online.shutdown()
 	for hl in hud_labels:
 		hl.visible = true
 	_reset_cheats()
@@ -382,20 +396,22 @@ func _title_confirm() -> void:
 	connect_t = 0.0
 	match title_sel:
 		0:
+			online.open()
+		1:
 			mode = "versus"
 			st = S.CONFIG
-		1:
+		2:
 			mode = "training"
 			st = S.CONFIG
-		2:
+		3:
 			mode = "tutorial1"
 			n_players = 1
 			st = S.CONNECT
-		3:
+		4:
 			mode = "tutorial2"
 			n_players = 1
 			st = S.CONNECT
-		4:
+		5:
 			ach_row = 0
 			ach_scroll = 0.0
 			st = S.ACH
@@ -819,7 +835,7 @@ func _fight(delta: float) -> void:
 		var d = fighters[1]
 		msg.text = "TREINO  |  START/OPTIONS ou ESC: pausa (zerar, configurações, sair)\n" \
 			+ "Último golpe: %.1f%%   Combo: %d hits / %.1f%%" % [d.last_hit_dmg, d.combo_hits, d.combo_dmg]
-		msg.position.y = 12.0
+		msg.position.y = 74.0 if online.training else 12.0
 		msg.add_theme_font_size_override("font_size", 22)
 		return
 	var alive: Array = []
@@ -868,7 +884,7 @@ func _fight(delta: float) -> void:
 			text = "%s VENCEU!" % _who(alive[0])
 		msg.position.y = 90.0
 		msg.add_theme_font_size_override("font_size", 40)
-		msg.text = text + "\n\nENTER/START: escolher personagens   |   ESC/SELECT: menu"
+		msg.text = text if net_role != "" else text + "\n\nENTER/START: escolher personagens   |   ESC/SELECT: menu"
 
 
 # ---------------------------------------------------------------- modos de jogo e mutadores
@@ -1106,7 +1122,9 @@ func _end_hunt() -> void:
 
 func _who(f: Node) -> String:
 	var who := "P%d" % f.pid
-	if f.ai != null:
+	if f.tag_name != "":
+		who = f.tag_name
+	elif f.ai != null:
 		who = "CPU Nv%d" % f.ai.level
 	elif f.prefix == "":
 		who = "BONECO"
@@ -1126,7 +1144,7 @@ func _training_reset() -> void:
 # ---------------------------------------------------------------- mouse
 
 func _title_rect(i: int) -> Rect2:
-	return Rect2(350, 306.0 + i * 58.0 - 26.0, 580, 52)
+	return Rect2(350, 296.0 + i * 50.0 - 23.0, 580, 46)
 
 
 ## Primeira das duas linhas de áudio (música, efeitos), depois das linhas da partida.
@@ -1215,6 +1233,8 @@ func _select_back() -> void:
 ## Botões clicáveis da tela atual (também desenhados por _draw_buttons).
 func _buttons() -> Array:
 	var b: Array = []
+	if net_role != "" or st == S.ONLINE:
+		return b   # as telas online têm os próprios botões (online.gd)
 	match st:
 		S.CONFIG:
 			b.append({"id": "cfg_ok", "rect": Rect2(500, 600, 280, 54), "text": "CONTINUAR", "hint": "A", "main": true})
@@ -1307,6 +1327,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _click(pos: Vector2, btn: int) -> void:
+	if btn == MOUSE_BUTTON_LEFT and online.click_overlay(pos):
+		return   # aviso de busca por cima do treino
+	if net_role != "" or st == S.ONLINE:
+		if btn == MOUSE_BUTTON_LEFT:
+			online.click(pos)
+		return
 	if paused and st == S.FIGHT:
 		_pause_click(pos, btn)
 		return
@@ -1649,7 +1675,9 @@ func _update_hud() -> void:
 			l.add_theme_color_override("font_color",
 				Color.WHITE.lerp(Color("ff3030"), clampf(f.percent / 150.0, 0.0, 1.0)))
 		var who := "P%d" % f.pid
-		if f.ai != null:
+		if f.tag_name != "":
+			who = f.tag_name
+		elif f.ai != null:
 			who = "CPU Nv%d" % f.ai.level
 		elif f.prefix == "":
 			who = "BONECO"
@@ -1709,6 +1737,8 @@ func _draw() -> void:
 			_draw_stage_select()
 		S.ACH:
 			_draw_ach()
+		S.ONLINE:
+			pass   # desenhado por online.gd
 		_:
 			_draw_feed()
 
@@ -1719,7 +1749,7 @@ func _draw_mana_bars() -> void:
 	if not wind_parts.is_empty() and st == S.FIGHT:
 		_draw_wind(c)
 	var in_fight := st != S.TITLE and st != S.CONFIG and st != S.CONNECT \
-		and st != S.SELECT and st != S.STAGE and st != S.ACH
+		and st != S.SELECT and st != S.STAGE and st != S.ACH and st != S.ONLINE
 	if not in_fight:
 		return
 	for i in fighters.size():
@@ -1810,20 +1840,20 @@ func _draw_title() -> void:
 	for i in TITLE_OPTS.size():
 		var sel := i == title_sel
 		var label: String = TITLE_OPTS[i]
-		if i == 0:
+		if i == 1:
 			label += " (jogadores e CPUs)"
-		elif i == 4:
+		elif i == 5:
 			label += "  %d/%d" % [Ach.count_unlocked(), Ach.LIST.size()]
-		var cy := 306.0 + i * 58.0
+		var cy := 296.0 + i * 50.0
 		var sc := 1.0 + (0.035 * sin(anim_t * 6.0) if sel else 0.0)
 		draw_set_transform(Vector2(640.0, cy), 0.0, Vector2(sc, sc))
 		if sel:
-			Art.rrect(self, Rect2(-290, -27, 580, 54), 27.0, GOLD, Color.WHITE, 3.0, 12, Color(1, 0.8, 0.3, 0.35), Vector2(0, 0))
-			Art.rrect(self, Rect2(-280, -22, 560, 14), 7.0, Color(1, 1, 1, 0.35))
-			_t(label, Vector2(-640, 13), 34, Color("14233f"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0)
+			Art.rrect(self, Rect2(-290, -23, 580, 46), 23.0, GOLD, Color.WHITE, 3.0, 12, Color(1, 0.8, 0.3, 0.35), Vector2(0, 0))
+			Art.rrect(self, Rect2(-280, -19, 560, 12), 7.0, Color(1, 1, 1, 0.35))
+			_t(label, Vector2(-640, 11), 31, Color("14233f"), HORIZONTAL_ALIGNMENT_CENTER, 1280.0)
 		else:
-			Art.rrect(self, Rect2(-290, -27, 580, 54), 27.0, Color(0.06, 0.12, 0.25, 0.5), Color(1, 1, 1, 0.18), 2.0)
-			_t(label, Vector2(-640, 12), 30, Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 1280.0)
+			Art.rrect(self, Rect2(-290, -22, 580, 44), 22.0, Color(0.06, 0.12, 0.25, 0.5), Color(1, 1, 1, 0.18), 2.0)
+			_t(label, Vector2(-640, 10), 27, Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 1280.0)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if sel:
 			var wob := sin(anim_t * 5.0) * 6.0
@@ -2243,7 +2273,8 @@ func _pause_press(id: String) -> void:
 		"quit":
 			Sfx.play("menu_voltar")
 			_close_pause()
-			_go_title()
+			if not online.leave_training():   # treino durante a busca: volta para a busca
+				_go_title()
 
 
 func _draw_pause(c: CanvasItem) -> void:
