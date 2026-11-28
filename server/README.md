@@ -2,6 +2,9 @@
 
 Junta os jogadores (por código ou fila) e repassa os dados. Quem roda a partida é o jogador host.
 
+O jogo usa por padrão o servidor hospedado em `wss://super-smash-balls.onrender.com` (`DEFAULT_URL` em
+`scripts/net.gd`). Cada push em `main` que mude `server/` atualiza o servidor no Render.
+
 ## Rodar no seu PC
 
 ```
@@ -12,9 +15,10 @@ npm test
 
 `BOT_WAIT` (segundos, padrão 30) é a espera até os bots completarem a fila.
 
-No jogo: ONLINE > campo "Servidor". No mesmo PC use `ws://localhost:8080`.
+No jogo: ONLINE > campo "Servidor". No mesmo PC use `ws://localhost:8080` (esse endereço local não fica
+salvo: ao reabrir o jogo volta o servidor hospedado).
 
-## Hospedar no Render (grátis)
+## Hospedar no Render (grátis; já feito)
 
 O arquivo `render.yaml`, na raiz do repositório, já descreve o serviço.
 
