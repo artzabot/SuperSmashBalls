@@ -9,7 +9,7 @@ Guia para agentes (e pessoas) que vão mexer neste projeto.
 - Resolução base 1280×720, `stretch mode = canvas_items`, aspecto mantido.
 - Cena principal: `main.tscn` (um `Node2D` com `scripts/main.gd`).
 - Autoloads: `Inputs` → `scripts/inputs.gd`, `Sfx` → `scripts/sfx.gd` (música e efeitos sonoros procedurais), `Net` → `scripts/net.gd` (conexão online).
-- Repositório git (`danielzt/SuperSmashBalls`).
+- Repositório git (`artzabot/SuperSmashBalls`).
 
 ## Como rodar
 
