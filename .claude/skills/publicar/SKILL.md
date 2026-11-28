@@ -1,11 +1,11 @@
 ---
 name: publicar
-description: Publica o Super Smash Balls no GitHub Pages (https://danielzt.github.io/SuperSmashBalls/). Use quando o usuário pedir para publicar, subir o jogo, atualizar o site ou fazer deploy.
+description: Publica o Super Smash Balls no GitHub Pages (https://artzabot.github.io/SuperSmashBalls/). Use quando o usuário pedir para publicar, subir o jogo, atualizar o site ou fazer deploy.
 ---
 
 # Publicar no GitHub Pages
 
-O site é servido pela branch `main`, pasta `/docs` (repositório `danielzt/SuperSmashBalls`). Publicar = reexportar o build web para `docs/`, commitar e dar push em `main`. O pedido "publicar" já autoriza commit e push em `main`; não precisa perguntar de novo.
+O site é servido pela branch `main`, pasta `/docs` (repositório `artzabot/SuperSmashBalls`). Publicar = reexportar o build web para `docs/`, commitar e dar push em `main`. O pedido "publicar" já autoriza commit e push em `main`; não precisa perguntar de novo.
 
 ## Passos
 
@@ -21,7 +21,7 @@ O site é servido pela branch `main`, pasta `/docs` (repositório `danielzt/Supe
    - Se já está em `main`: `git push origin main`.
    - Se está em outra branch: faça push da branch, depois `git checkout main`, `git merge --no-ff <branch>` (em conflito em `docs/`, reexporte e resolva com o build novo), `git push origin main`, e volte à branch original.
    - Nunca use `--force`.
-6. **Verificar**: o Pages leva ~1–2 min para atualizar. Abra https://danielzt.github.io/SuperSmashBalls/ no navegador embutido, confirme que carrega o menu e sem erros no console (o aviso "Service worker already exists" é inofensivo). Se o usuário estiver testando áudio, lembre que a música só aparece depois da geração (~1 min na primeira visita) e que o Chrome pode precisar de um clique na página.
+6. **Verificar**: o Pages leva ~1–2 min para atualizar. Abra https://artzabot.github.io/SuperSmashBalls/ no navegador embutido, confirme que carrega o menu e sem erros no console (o aviso "Service worker already exists" é inofensivo). Se o usuário estiver testando áudio, lembre que a música só aparece depois da geração (~1 min na primeira visita) e que o Chrome pode precisar de um clique na página.
 7. Informe o link e o hash do commit publicado.
 
 ## Observações
