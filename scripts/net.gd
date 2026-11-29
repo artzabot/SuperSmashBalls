@@ -49,8 +49,8 @@ func _ready() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(CFG) == OK:
 		nick = String(cf.get_value("online", "nick", ""))
-		url = String(cf.get_value("online", "url", ""))
-		# vazio (ou o endereço local antigo) = o servidor padrão desta versão do jogo
+		url = clean_url(String(cf.get_value("online", "url", "")))
+		# vazio, mal formado ou o endereço local antigo = o servidor padrão desta versão do jogo
 		if url == "" or url == LOCAL_URL:
 			url = DEFAULT_URL
 		country = String(cf.get_value("online", "country", "BR"))
@@ -58,6 +58,25 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--servidor="):
 			url = a.trim_prefix("--servidor=")
+
+
+## Arruma o endereço digitado ou colado; devolve "" se não der para usar.
+static func clean_url(text: String) -> String:
+	var u := text.strip_edges()
+	for junk in [" ", "`", "\"", "'", "<", ">"]:
+		u = u.replace(junk, "")
+	u = u.replace("／", "/").trim_suffix("/")   # barras "largas" que vêm de alguns chats
+	if u == "":
+		return ""
+	if u.begins_with("https://"):
+		u = "wss://" + u.trim_prefix("https://")
+	elif u.begins_with("http://"):
+		u = "ws://" + u.trim_prefix("http://")
+	elif not u.contains("://"):
+		u = "wss://" + u
+	var re := RegEx.create_from_string(
+		"^wss?://(localhost|[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+|\\[[0-9a-fA-F:]+\\])(:[0-9]{1,5})?(/[!-~]*)?$")
+	return u if re.search(u) != null else ""
 
 
 func save_settings() -> void:

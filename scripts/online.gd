@@ -90,7 +90,7 @@ func _ready() -> void:
 	_fields.layer = 2
 	add_child(_fields)
 	_nick = _field(Rect2(798, 196, 364, 46), "Seu apelido", 14, 24)
-	_url = _field(Rect2(798, 548, 270, 40), "wss://...", 200, 14)
+	_url = _field(Rect2(798, 548, 270, 40), "wss://...", 200, 12)
 	_code = _field(Rect2(90, 436, 380, 56), "CÓDIGO", 5, 30)
 	_code.text_submitted.connect(func(_t): _press("join"))
 	_code.text_changed.connect(func(t: String):
@@ -170,18 +170,6 @@ func _apply_paste(text: String) -> void:
 	info = ""
 
 
-## Aceita o endereço como o site de hospedagem mostra (https://) ou sem nada na frente.
-static func server_url(text: String) -> String:
-	var u := text.strip_edges().trim_suffix("/")
-	if u == "":
-		return ""
-	if u.begins_with("https://"):
-		return "wss://" + u.trim_prefix("https://")
-	if u.begins_with("http://"):
-		return "ws://" + u.trim_prefix("http://")
-	return u if u.contains("://") else "wss://" + u
-
-
 func _typing() -> bool:
 	return _nick.has_focus() or _url.has_focus() or _code.has_focus()
 
@@ -224,7 +212,7 @@ func _read_profile() -> void:
 	if n != "" and n != Net.nick:
 		Net.nick = n
 		Net.close()
-	var u := server_url(_url.text)
+	var u: String = Net.clean_url(_url.text)
 	if u == "":
 		u = Net.DEFAULT_URL
 	_url.text = u
@@ -337,6 +325,8 @@ func _start_search() -> void:
 		Net.join_queue(queue_size, devices.size())
 	else:
 		_request("queue")
+	if screen != "search":
+		return   # a conexão falhou na hora: não abre o treino por cima do menu
 	if train_wait:
 		_start_training()
 
