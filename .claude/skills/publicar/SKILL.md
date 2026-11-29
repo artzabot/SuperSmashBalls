@@ -16,6 +16,11 @@ O site é servido pela branch `main`, pasta `/docs` (repositório `artzabot/Supe
    & "C:\Users\danza\Godot\Godot_v4.7.2-stable_win64.exe" --headless --path . --export-release Web docs/index.html
    ```
    Confirme que terminou com `DONE` e que `docs/index.pck` e `docs/index.wasm` mudaram/existem. Não altere o caminho do Godot.
+   Logo depois, **sempre** rode o ajuste do service worker (sem ele o navegador dos jogadores pode ficar preso na versão antiga):
+   ```powershell
+   node tools/ajustar_web.js
+   ```
+   Se ele reclamar que não achou um trecho, pare e avise.
 4. **Commitar** o código e o `docs/` (inclua `.uid` novos de scripts, exclua `shots*/`). Mensagem em português, terminando com a linha de coautoria exigida no ambiente.
 5. **Levar para `main`**:
    - Se já está em `main`: `git push origin main`.

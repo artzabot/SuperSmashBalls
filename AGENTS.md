@@ -73,6 +73,8 @@ tests_pad.gd/.tscn  Teste de controle (fora da pasta tests/).
 
 `.godot/` é cache do editor — não editar nem versionar.
 
+Export web: depois de exportar para `docs/`, rode `node tools/ajustar_web.js` (o service worker passa a buscar sempre os arquivos atuais e ativa a versão nova na hora).
+
 ## Convenções e arquitetura
 
 - **Dados × motor**: personagens e mapas são dicionários puros (`characters.gd`, `stages.gd`); a lógica fica em `fighter.gd` e `stage.gd`. Para criar/ajustar um golpe ou mapa, edite os dados.
