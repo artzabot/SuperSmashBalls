@@ -1448,10 +1448,9 @@ func _draw() -> void:
 		_draw_power_aura()
 	elif cur_slot == "super" and not cur_move.is_empty():
 		_draw_power_aura(1.0 + 0.9 * clampf(attack_t / 0.4, 0.0, 1.0))
-		_draw_power_aura()
 	if held_item != "":
 		var hp := Vector2(0.0, -body.y / 2.0 - 24.0 + sin(anim_t * 5.0) * 2.0)
-		draw_set_transform(hp, 0.0, Vector2(0.75, 0.75))
+		draw_set_transform(hp, 0.0, Vector2(0.85, 0.85))
 		ItemsScript.draw_icon(self, held_item, Vector2.ZERO, ItemsScript.TYPES[held_item][1], anim_t)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# rastro quando está muito rápido

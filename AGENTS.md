@@ -50,6 +50,8 @@ scripts/
   inputs.gd       Autoload: registra ações no InputMap por dispositivo (`kb1_left`, `j0_attack`…),
                   ações globais `start` e `menu_back`, textos de dicas de botões.
   projectile.gd   Projéteis/minas/armadilhas (modos fly | mine | spike | trap), homing, explosão.
+  items.gd        Itens agarráveis (X/Quadrado pega e usa/joga), chance de aparecer, efeitos e Orbe de Poder.
+  item_art.gd     Desenho dos itens (no chão, na mão e arremessados).
   stage.gd        Mapa em jogo: colisões (StaticBody2D), plataformas móveis/desmoronáveis,
                   perigos (serra, lava, laser, vento, trem, prensa, pêndulo, gêiser, minas, tornado, raio, maré, bumper, gelo/gravidade via Art.fric/Art.grav, farol, paredes, portal, mola, ácido, pé gigante, órbitas…) e desenho do cenário.
   stages.gd       DADOS dos 39 mapas e das paletas (chão, plataformas, spawns, perigos) + gerador do mapa procedural (_gen, regenerate).
