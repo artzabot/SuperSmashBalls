@@ -97,6 +97,7 @@ Cenas em `tests/` (rodar com `Godot --path . res://tests/<nome>.tscn`; as marcad
 | `capture.tscn` | Captura de telas |
 | `../tests_pad.tscn` | Teste de controle/gamepad |
 
+| `test_url.gd` | Endereço do servidor (headless, `-s res://tests/test_url.gd`) |
 | `test_netsync.tscn` | Sincronização online em todos os mapas, sem rede (headless) |
 | `test_online.tscn` | Duas instâncias + servidor local: `-- host <pasta>` e `-- guest <pasta>` com `--servidor=ws://localhost:8080`; suba o servidor com `BOT_WAIT=4` |
 
