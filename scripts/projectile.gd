@@ -2,6 +2,7 @@ extends Node2D
 ## Projétil / mina / armadilha / espinho. Criado pelo fighter.gd.
 
 const Art := preload("res://scripts/art.gd")
+const ItemArt := preload("res://scripts/item_art.gd")
 
 var owner_f: Node = null
 var vel := Vector2.ZERO
@@ -141,6 +142,13 @@ func _draw() -> void:
 			Art.poly(self, pts, Color(1, 1, 0.9, 1.0 - f))
 		return
 	match mode:
+		"mine" when bool(data.get("item", false)):
+			if arm > 0.0:
+				modulate.a = 0.6
+			else:
+				modulate.a = 1.0
+				Art.circ(self, Vector2.ZERO, r * (1.7 + 0.2 * sin(age * 6.0)), Color(col, 0.12))
+			ItemArt.draw(self, "mine", Vector2(0, -3), age, r / 12.0)
 		"mine":
 			var armed := arm <= 0.0
 			var pulse := 0.5 + 0.5 * sin(age * 6.0)
@@ -175,13 +183,9 @@ func _draw() -> void:
 				var an := age * 14.0 + q * TAU / 8.0
 				Art.sparkle(self, Vector2(cos(an), sin(an)) * r * 1.25, 7.0, Color(0.85, 0.97, 1.0), an)
 		_ when bool(data.get("spiky", false)):
-			for k in 10:
-				var a := k * TAU / 10.0 + age * 9.0
-				var d := Vector2(cos(a), sin(a))
-				Art.poly(self, PackedVector2Array([d.rotated(0.22) * r * 0.7, d * r * 1.5, d.rotated(-0.22) * r * 0.7]), Art.INK)
-			Art.circ(self, Vector2.ZERO, r * 0.95, Art.INK)
-			Art.circ(self, Vector2.ZERO, r * 0.8, Color("8e9aa8"))
-			Art.circ(self, Vector2(-r * 0.25, -r * 0.25), r * 0.22, Color(1, 1, 1, 0.7))
+			ItemArt.draw(self, "spikeball", Vector2.ZERO, age * 7.0, r / 13.0)
+		_ when bool(data.get("bomb", false)):
+			ItemArt.draw(self, "bomb", Vector2.ZERO, age, r / 12.0)
 		_:
 			var dir := -vel.normalized() if vel.length() > 1.0 else Vector2.ZERO
 			for i in range(4, 0, -1):

@@ -4,6 +4,7 @@ extends Node2D
 
 const Art := preload("res://scripts/art.gd")
 const Stages := preload("res://scripts/stages.gd")
+const Hz := preload("res://scripts/hzart.gd")
 
 const YELLOW := Color("f0c24a")
 const DARK := Color("1d1a24")
@@ -1004,12 +1005,19 @@ func _draw() -> void:
 	_draw_front(P)
 
 
+## Placa de aviso (triângulo amarelo que pulsa).
 func _bang(p: Vector2, a := 1.0) -> void:
-	var pts := PackedVector2Array([p + Vector2(0, -22), p + Vector2(20, 13), p + Vector2(-20, 13)])
-	Art.poly(self, pts, Color(1.0, 0.82, 0.15, a))
+	a = clampf(a, 0.0, 1.0)
+	var k := 1.0 + 0.08 * sin(t * 12.0)
+	Art.circ(self, p, 28.0 * k, Color(1.0, 0.45, 0.1, 0.22 * a))
+	var pts := PackedVector2Array([p + Vector2(0, -22) * k, p + Vector2(4, -20) * k, p + Vector2(22, 11) * k, p + Vector2(19, 16) * k,
+		p + Vector2(-19, 16) * k, p + Vector2(-22, 11) * k, p + Vector2(-4, -20) * k])
+	Art.poly(self, pts, Color(1.0, 0.8, 0.14, a))
+	Art.poly(self, PackedVector2Array([pts[0], pts[6], pts[5]]), Color(1.0, 0.95, 0.55, a))
 	pts.append(pts[0])
-	Art.polyline(self, pts, Color(0.25, 0.1, 0.0, a), 2.5, true)
-	draw_string(Art.font(), p + Vector2(-20, 11), "!", HORIZONTAL_ALIGNMENT_CENTER, 40.0, 22, Color(0.2, 0.06, 0.0, a))
+	Art.polyline(self, pts, Color(Hz.INK, a), 3.5)
+	Art.rrect(self, Rect2(p.x - 3.0, p.y - 10.0, 6.0, 15.0), 3.0, Color(Hz.INK, a))
+	Art.circ(self, p + Vector2(0, 10.0), 3.4, Color(Hz.INK, a))
 
 
 func _blink(speed := 12.0) -> float:
@@ -1286,78 +1294,56 @@ func _draw_back(P: Dictionary) -> void:
 	for h in hz:
 		match String(h["type"]):
 			"saw":
-				var a: Vector2 = h["a"]
-				var b: Vector2 = h["b"]
-				draw_line(a, b, Color(0.1, 0.08, 0.1, 0.55), 7.0, true)
-				draw_line(a, b, Color(0.6, 0.6, 0.65, 0.5), 2.0, true)
-				for e in [a, b]:
-					Art.circ(self, e, 9.0, Color(0.15, 0.12, 0.15, 0.8))
+				_rail(h["a"], h["b"])
 			"laser":
-				for side in [-1.0, 1.0]:
-					var ex: float = h["x0"] if side < 0.0 else h["x1"]
-					var y: float = h["y"]
-					Art.rrect(self, Rect2(ex - 16.0, y - 18.0, 32.0, 36.0), 8.0, P["metal1"], P["metal2"], 2.0)
-					var on := _laser_state(h)
-					var lc := Color(1, 0.2, 0.25) if on == 2 else (Color(1, 0.6, 0.2, 0.4 + 0.6 * _blink(20.0)) if on == 1 else Color(0.4, 0.15, 0.18))
-					Art.circ(self, Vector2(ex - side * 6.0, y), 7.0, lc)
+				for side: float in [-1.0, 1.0]:
+					_turret(h, side, P)
 			"cannon":
-				var cp: Vector2 = h["pos"]
-				Art.rrect(self, Rect2(cp.x - 40.0, cp.y + 16.0, 80.0, 740.0 - cp.y), 6.0, P["rock2"], P["rock1"], 2.0)
-				Art.rrect(self, Rect2(cp.x - 46.0, cp.y + 12.0, 92.0, 12.0), 4.0, P["rock3"])
+				_tower(h["pos"], P)
 			"vortex":
 				_vortex(h)
 			"pendulum":
 				var pv: Vector2 = h["pivot"]
-				Art.rrect(self, Rect2(pv.x - 60.0, pv.y - 30.0, 120.0, 24.0), 6.0, P["rock2"], P["rock1"], 2.0)
+				var top := Rect2(pv.x - 64.0, pv.y - 34.0, 128.0, 30.0)
+				Art.rrect(self, top, 8.0, P["rock2"], Hz.INK, 3.0)
+				Art.rrect(self, Rect2(top.position + Vector2(6, 4), Vector2(116, 6)), 3.0, P["rock3"])
+				for q: float in [-48.0, 48.0]:
+					Hz.bolt_head(self, pv + Vector2(q, -18.0))
 			"stalactite":
-				var pts := PackedVector2Array([Vector2(-20, -20), Vector2(1300, -20)])
-				var x := 1300.0
-				while x > -40.0:
-					pts.append(Vector2(x, 14.0 + 10.0 * sin(x * 0.07)))
-					pts.append(Vector2(x - 20.0, 30.0 + 14.0 * absf(sin(x * 0.13))))
-					x -= 40.0
-				Art.poly(self, pts, P["rock1"])
+				_cave_ceiling(P)
 			"hub":
 				if h.has("orbit"):
-					Art.arc(self, h["pos"], float(h["orbit"]), 0.0, TAU, 56, Color(1, 1, 1, 0.14), 4.0, true)
-					for q in 8:
-						var a := q * TAU / 8.0
-						draw_line(h["pos"], (h["pos"] as Vector2) + Vector2(cos(a), sin(a)) * float(h["orbit"]),
-							Color(1, 1, 1, 0.08), 2.0)
+					_wheel(h)
 			"lightning":
-				# nuvens de tempestade no alto
-				for q in 9:
-					var cx := 40.0 + q * 150.0
-					Art.circ(self, Vector2(cx, 30.0 + 8.0 * sin(t * 0.6 + q)), 70.0, Color(0.12, 0.12, 0.2, 0.9))
-					Art.circ(self, Vector2(cx + 60.0, 18.0), 56.0, Color(0.18, 0.18, 0.28, 0.9))
+				var flash := maxf(sin(t * 2.3) * sin(t * 7.1) - 0.8, 0.0) * 4.0
+				for q in 10:
+					Hz.cloud(self, Vector2(20.0 + q * 142.0 + sin(t * 0.4 + q) * 14.0, 22.0 + 8.0 * sin(t * 0.7 + q * 2.1)), 1.35,
+						Color("3a3a58").lerp(Color("9aa0d8"), flash if q % 3 == 0 else 0.0))
 			"sweeper":
-				# torre do farol
-				var tp: Vector2 = h["pos"]
-				Art.poly(self, PackedVector2Array([Vector2(tp.x - 26.0, 520.0), Vector2(tp.x + 26.0, 520.0),
-					Vector2(tp.x + 12.0, tp.y + 10.0), Vector2(tp.x - 12.0, tp.y + 10.0)]), P["rock2"])
-				Art.poly(self, PackedVector2Array([Vector2(tp.x - 10.0, 520.0), Vector2(tp.x + 26.0, 520.0),
-					Vector2(tp.x + 12.0, tp.y + 10.0), Vector2(tp.x + 4.0, tp.y + 10.0)]), P["rock1"])
-				for q in 3:
-					Art.rrect(self, Rect2(tp.x - 22.0 + q * 2.0, 520.0 - 40.0 - q * 40.0, 44.0 - q * 4.0, 12.0), 4.0, Color("c8553d"))
+				_lighthouse(h["pos"])
 			"orbiter":
 				if float(h["orbit"]) > 0.0:
-					Art.arc(self, h["pos"], float(h["orbit"]), 0.0, TAU, 64, Color(1, 1, 1, 0.12), 3.0, true)
-			"acid":
-				pass
+					var oc: Vector2 = h["pos"]
+					var orb: float = h["orbit"]
+					for q in 48:
+						var a := q * TAU / 48.0 + t * 0.05
+						Art.circ(self, oc + Vector2(cos(a), sin(a)) * orb, 2.2, Color(1, 1, 1, 0.3))
 			"gravity":
 				if Art.grav < 0.9:
-					for i in 18:
-						var gx := fposmod(i * 89.0 + sin(t * 0.7 + i) * 20.0, 1280.0)
-						var gy := 720.0 - fposmod(i * 53.0 + t * 38.0, 720.0)
-						Art.circ(self, Vector2(gx, gy), 5.0 + float(i % 4) * 2.0, Color(1, 1, 1, 0.12))
+					for i in 16:
+						var gx := fposmod(i * 89.0 + sin(t * 0.7 + i) * 24.0, 1280.0)
+						var gy := 720.0 - fposmod(i * 53.0 + t * (34.0 + i * 2.0), 720.0)
+						if i % 4 == 0:
+							Hz.boulder(self, Vector2(gx, gy), 9.0 + i % 3 * 3.0, t * 0.6 + i, Color("8a8aa8"))
+						else:
+							Hz.glow(self, Vector2(gx, gy), 14.0, Color(0.7, 0.6, 1.0, 0.45))
+							Art.circ(self, Vector2(gx, gy), 3.0, Color(0.92, 0.88, 1.0, 0.9))
+							Art.polyline(self, PackedVector2Array([Vector2(gx - 5, gy + 14), Vector2(gx, gy + 8), Vector2(gx + 5, gy + 14)]),
+								Color(0.85, 0.8, 1.0, 0.6), 2.0)
 			"web":
 				_web_draw(h)
 			"train":
-				var y2: float = h["y"]
-				var sx := 248.0
-				while sx < 1036.0:
-					Art.rrect(self, Rect2(sx, y2 - 6.0, 16.0, 6.0), 2.0, Color(0.3, 0.2, 0.15))
-					sx += 28.0
+				_track(float(h["y"]))
 
 
 # --- perigos: frente
@@ -1370,58 +1356,21 @@ func _draw_front(P: Dictionary) -> void:
 			"lava":
 				_lava_draw(h)
 			"laser":
-				var st := _laser_state(h)
-				var a := Vector2(float(h["x0"]) + 14.0, float(h["y"]))
-				var b := Vector2(float(h["x1"]) - 14.0, float(h["y"]))
-				if st == 1:
-					var al := 0.25 + 0.55 * _blink(18.0)
-					var x := a.x
-					while x < b.x:
-						draw_line(Vector2(x, a.y), Vector2(minf(x + 18.0, b.x), a.y), Color(1, 0.3, 0.3, al), 2.0)
-						x += 30.0
-				elif st == 2:
-					draw_line(a, b, Color(1, 0.2, 0.3, 0.18), 36.0)
-					draw_line(a, b, Color(1, 0.25, 0.35, 0.85), 16.0)
-					draw_line(a, b, Color(1, 0.9, 0.95), 5.0)
+				_laser_draw(h)
 			"wind":
-				var w := _wind(h)
-				var dir: float = w[0]
-				if w[2]:
-					var al2 := 0.4 + 0.6 * _blink(10.0)
-					for q in 3:
-						_chevron(Vector2(640.0 + (q - 1) * 60.0 * dir, 80.0), dir, Color(1, 1, 1, al2))
-				elif float(w[1]) > 0.0:
-					var s: float = float(w[1]) / float(h["force"])
-					for i in 30:
-						var y := fposmod(i * 37.0, 520.0) + 30.0
-						var x2 := fposmod(i * 173.0 + t * 1100.0 * dir, 1500.0) - 110.0
-						draw_line(Vector2(x2, y), Vector2(x2 - dir * (60.0 + 40.0 * sin(i)), y), Color(1, 1, 1, 0.35 * s), 3.0, true)
+				_wind_draw(h)
 			"train":
-				_train_draw(h, P)
+				_train_draw(h)
 			"crusher":
 				_crusher_draw(h, P)
 			"conveyor":
-				var y3: float = h["y"]
-				var x0: float = h["x0"]
-				var x1: float = h["x1"]
-				Art.rrect(self, Rect2(x0, y3 - 5.0, x1 - x0, 8.0), 4.0, Color(0.12, 0.12, 0.15))
-				var v: float = h["v"]
-				var span := x1 - x0
-				for q in int(span / 40.0):
-					var cx := x0 + fposmod(q * 40.0 + t * v, span)
-					_chevron_small(Vector2(cx, y3 - 1.0), signf(v))
+				_conveyor_draw(h)
 			"electric":
 				_electric_draw(h)
 			"pendulum":
-				var pe := _pendulum(h)
-				var pv: Vector2 = h["pivot"]
-				var bp: Vector2 = pe[0]
-				draw_line(pv, bp, Color("6a5040"), 5.0, true)
-				draw_line(pv, bp, Color("a08060"), 2.0, true)
-				Art.circ(self, pv, 9.0, YELLOW)
-				_spiked_ball(bp, float(h["r"]))
+				_pendulum_draw(h)
 			"geyser":
-				_geyser_draw(h)
+				_geyser_draw(h, P)
 			"cannon":
 				_cannon_draw(h)
 			"spikes":
@@ -1430,160 +1379,43 @@ func _draw_front(P: Dictionary) -> void:
 				var y4: float = h["y"]
 				var n := int((sx1 - sx0) / 20.0)
 				for q in n:
-					var bx0 := sx0 + q * 20.0
-					Art.poly(self, PackedVector2Array([Vector2(bx0, y4 + 1.0), Vector2(bx0 + 20.0, y4 + 1.0),
-						Vector2(bx0 + 10.0, y4 - 18.0)]), Color("c9d3df"))
-					Art.poly(self, PackedVector2Array([Vector2(bx0 + 10.0, y4 + 1.0), Vector2(bx0 + 20.0, y4 + 1.0),
-						Vector2(bx0 + 10.0, y4 - 18.0)]), Color("8e99a8"))
-					Art.circ(self, Vector2(bx0 + 10.0, y4 - 16.0), 2.0, Color(0.9, 0.2, 0.2))
+					var bx0 := sx0 + q * 20.0 + 10.0
+					var tall := 20.0 if q % 2 == 0 else 16.0
+					Hz.spike(self, Vector2(bx0, y4), Vector2(bx0, y4 - tall), 9.0)
+					Art.circ(self, Vector2(bx0, y4 - tall + 2.0), 2.0, Color("e8384a"))
+				Art.rrect(self, Rect2(sx0, y4 - 3.0, sx1 - sx0, 8.0), 3.0, Color("6a7488"), Hz.INK, 2.0)
 			"hub":
-				var hp: Vector2 = h["pos"]
-				var hr: float = h["r"]
-				Art.circ(self, hp, hr + 14.0, Color(1, 0.4, 0.3, 0.12))
-				for k in 6:
-					var a := t * 3.0 + k * TAU / 6.0
-					var d := Vector2(cos(a), sin(a))
-					Art.poly(self, PackedVector2Array([hp + d * hr * 0.7 + d.orthogonal() * 9.0,
-						hp + d * hr * 0.7 - d.orthogonal() * 9.0, hp + d * (hr + 22.0)]), Color("c9d3df"))
-				Art.circ(self, hp, hr, Color("4a4a58"))
-				Art.circ(self, hp, hr * 0.45, Color("e74c3c"))
-				Art.circ(self, hp + Vector2(-hr * 0.3, -hr * 0.35), hr * 0.25, Color(1, 1, 1, 0.3))
+				_hub_draw(h)
 			"tornado":
 				_tornado_draw(h)
 			"tide":
 				_tide_draw(h)
 			"bumper":
-				var bp := _bumper_pos(h)
-				var br: float = h["r"]
-				var fl: float = float(h.get("flash", 0.0)) / 0.25
-				Art.circ(self, bp, br + 12.0 + 10.0 * fl, Color(1, 0.4, 0.8, 0.18 + 0.3 * fl))
-				Art.circ(self, bp, br, Color("2a1a40"))
-				Art.circ(self, bp, br - 5.0 + 4.0 * fl, Color("ff4fa8"))
-				Art.circ(self, bp, br * 0.5, Color("ffd0e8"))
-				Art.sparkle(self, bp, br * 0.4, Color(1, 1, 1, 0.9), t * 2.0)
+				_bumper_draw(h)
 			"ice":
-				for g in Art.grounds:
-					var gr: Rect2 = g
-					Art.rrect(self, Rect2(gr.position.x + 4.0, gr.position.y + 1.0, gr.size.x - 8.0, 7.0), 3.0, Color(0.85, 0.97, 1.0, 0.55))
-					for q in 6:
-						Art.sparkle(self, Vector2(gr.position.x + fposmod(q * 97.0 + t * 12.0, gr.size.x), gr.position.y + 4.0),
-							3.0 + 2.0 * sin(t * 3.0 + q), Color(1, 1, 1, 0.8), t + q)
+				_ice_draw()
 			"gravity":
-				var gcy := _cyc(h)
-				if gcy < float(h["warn"]):
+				if _cyc(h) < float(h["warn"]):
 					_bang(Vector2(640, 150), 0.5 + 0.5 * _blink(10.0))
 			"vanish":
-				var vc := _cyc(h)
-				var vcur: Array = h.get("cur", [])
-				var voff: bool = vc >= float(h["warn"]) and vc < float(h["warn"]) + float(h["off"])
-				for vi in vcur:
-					var vr: Rect2 = gr_all[vi]
-					if vc < float(h["warn"]):
-						Art.rrect(self, Rect2(vr.position.x, vr.position.y - 4.0, vr.size.x, vr.size.y + 4.0), 6.0,
-							Color(1, 0.2, 0.15, 0.2 + 0.4 * _blink(20.0)))
-					elif voff:
-						Art.rrect(self, Rect2(vr.position.x + 6.0, vr.position.y + 4.0, vr.size.x - 12.0, vr.size.y - 8.0), 6.0,
-							Color(0, 0, 0, 0), Color(1, 1, 1, 0.25), 2.0)
+				_vanish_draw(h)
 			"sweeper":
-				var sa := t * float(h["speed"]) + float(h["ph"])
-				var sdir := Vector2(cos(sa), sin(sa))
-				var sp0: Vector2 = h["pos"]
-				var sperp := sdir.orthogonal()
-				var slen: float = h["len"]
-				Art.poly(self, PackedVector2Array([sp0 + sperp * 12.0, sp0 + sdir * slen + sperp * 26.0,
-					sp0 + sdir * slen - sperp * 26.0, sp0 - sperp * 12.0]), Color(1, 0.9, 0.4, 0.28))
-				Art.poly(self, PackedVector2Array([sp0 + sperp * 5.0, sp0 + sdir * slen + sperp * 10.0,
-					sp0 + sdir * slen - sperp * 10.0, sp0 - sperp * 5.0]), Color(1, 0.97, 0.7, 0.85))
-				Art.circ(self, sp0, 20.0, Color("fff3a0"))
-				Art.circ(self, sp0, 11.0, Color(1, 1, 1))
+				_sweeper_draw(h)
 			"walls":
 				_walls_draw(h, P)
 			"portal":
-				_portal_draw(h["a"], Color("4fb8ff"), float(h["r"]))
-				_portal_draw(h["b"], Color("ff9a3c"), float(h["r"]))
+				_portal_draw(h["a"], Color("2f9cff"), float(h["r"]), 1.0)
+				_portal_draw(h["b"], Color("ff8a1f"), float(h["r"]), -1.0)
 			"spring":
-				var spx: float = h["x"]
-				var spy: float = h["y"]
-				var spw: float = h["w"]
-				var an: float = float(h.get("anim", 0.0)) / 0.3
-				var coil := 22.0 * (1.0 - 0.6 * an)
-				Art.rrect(self, Rect2(spx - spw / 2.0, spy - 5.0, spw, 6.0), 3.0, Color("7a3a3a"))
-				var zig := PackedVector2Array()
-				for q in 7:
-					zig.append(Vector2(spx + (-14.0 if q % 2 == 0 else 14.0), spy - 5.0 - coil * float(q) / 6.0))
-				Art.polyline(self, zig, Color("c9d3df"), 4.0, true)
-				Art.rrect(self, Rect2(spx - spw / 2.0 - 4.0, spy - 9.0 - coil, spw + 8.0, 8.0), 4.0, Color("e74c3c"), Color("7a1a1a"), 2.0)
+				_spring_draw(h)
 			"acid":
-				var ay: float = h["y"]
-				var ax0: float = h["x0"]
-				var ax1: float = h["x1"]
-				var apts := PackedVector2Array()
-				apts.append(Vector2(ax0, 760.0))
-				var axx := ax0
-				while axx <= ax1:
-					apts.append(Vector2(axx, ay + sin(axx * 0.05 + t * 2.5) * 3.0))
-					axx += 20.0
-				apts.append(Vector2(ax1, ay))
-				apts.append(Vector2(ax1, 760.0))
-				Art.poly(self, apts, Color(0.45, 0.9, 0.2, 0.85))
-				var atop := PackedVector2Array()
-				for i in range(1, apts.size() - 2):
-					atop.append(apts[i])
-				Art.polyline(self, atop, Color(0.8, 1.0, 0.4), 4.0, true)
-				for i in 9:
-					var bx := ax0 + fposmod(i * 61.0, ax1 - ax0)
-					var by := ay + 12.0 + fposmod(i * 23.0 - t * 40.0, 90.0)
-					Art.circ(self, Vector2(bx, by), 3.0 + float(i % 3), Color(0.85, 1, 0.5, 0.6))
+				_acid_draw(h)
 			"orbiter":
-				var op := _orbiter_pos(h)
-				var orr: float = h["r"]
-				if float(h["orbit"]) <= 0.0:
-					for q in 3:
-						Art.circ(self, op, orr + 30.0 - q * 10.0, Color(1, 0.8, 0.2, 0.12))
-					Art.circ(self, op, orr, Color("ffd04a"))
-					Art.circ(self, op + Vector2(-orr * 0.25, -orr * 0.25), orr * 0.5, Color("fff3a0"))
-				else:
-					var pc := Color(String(h.get("col", "7fb8d8")))
-					Art.circ(self, op, orr + 6.0, Color(pc, 0.2))
-					Art.circ(self, op, orr, pc)
-					Art.circ(self, op + Vector2(-orr * 0.3, -orr * 0.3), orr * 0.35, Color(1, 1, 1, 0.35))
-					Art.circ(self, op + Vector2(orr * 0.3, orr * 0.3), orr * 0.45, Color(0, 0, 0, 0.18))
+				_planet_draw(h)
 			"fan":
-				var fnx: float = h["x"]
-				var fnw: float = h["w"]
-				var fny: float = h["y"]
-				var fnh: float = h["h"]
-				Art.rrect(self, Rect2(fnx - fnw / 2.0, fny - fnh, fnw, fnh), 0.0, Color(0.8, 0.95, 1.0, 0.07))
-				for i in 9:
-					var yy := fny - fposmod(i * 47.0 + t * 320.0, fnh)
-					var xx := fnx + sin(t * 3.0 + i * 1.9) * fnw * 0.32
-					draw_line(Vector2(xx, yy), Vector2(xx, yy + 24.0), Color(1, 1, 1, 0.5 * (1.0 - (fny - yy) / fnh)), 3.0, true)
-				Art.rrect(self, Rect2(fnx - fnw / 2.0 - 6.0, fny - 10.0, fnw + 12.0, 12.0), 4.0, P["metal2"], P["metal1"], 2.0)
-				for q in 5:
-					Art.rrect(self, Rect2(fnx - fnw / 2.0 + 6.0 + q * (fnw - 12.0) / 5.0, fny - 8.0, 4.0, 8.0), 1.0, Color(0, 0, 0, 0.5))
-				var ba := t * 14.0
-				for sd in [-1.0, 1.0]:
-					draw_line(Vector2(fnx, fny - 16.0), Vector2(fnx + sd * cos(ba) * fnw * 0.4, fny - 16.0 - absf(sin(ba)) * 4.0),
-						Color(0.8, 0.85, 0.9, 0.7), 3.0, true)
+				_fan_draw(h, P)
 			"lavapit":
-				var lpy: float = h["y"]
-				var lpts := PackedVector2Array()
-				lpts.append(Vector2(-20, 760))
-				var lx := -20.0
-				while lx <= 1300.0:
-					lpts.append(Vector2(lx, lpy + sin(lx * 0.03 + t * 3.0) * 5.0))
-					lx += 40.0
-				lpts.append(Vector2(1300, 760))
-				Art.rrect(self, Rect2(-20.0, lpy - 50.0, 1320.0, 50.0), 0.0, Color(1, 0.4, 0.1, 0.08))
-				Art.poly(self, lpts, Color("e2431c"))
-				var ltop := PackedVector2Array()
-				for i in range(1, lpts.size() - 1):
-					ltop.append(lpts[i])
-				Art.polyline(self, ltop, Color("ffb347"), 6.0, true)
-				for i in 12:
-					var bx := fposmod(i * 113.0 + sin(t + i) * 20.0, 1280.0)
-					var by := lpy + 14.0 + fposmod(i * 29.0 - t * 30.0, 60.0)
-					Art.circ(self, Vector2(bx, by), 4.0 + 2.0 * sin(t * 3.0 + i), Color("ff8a3a"))
+				_molten(-20.0, 1300.0, float(h["y"]))
 			"bigwave":
 				_wave_draw(h)
 			"spider":
@@ -1592,239 +1424,163 @@ func _draw_front(P: Dictionary) -> void:
 		_obj_draw(o, P)
 
 
-func _walls_draw(h: Dictionary, P: Dictionary) -> void:
-	var wd := _wall_depth(h)
-	var dep: float = wd[0]
-	if int(wd[1]) == 1:
-		dep = 6.0 + 4.0 * sin(t * 60.0)
-	var lin := float(h["lx"]) + dep
-	var rin := float(h["rx"]) - dep
-	Art.rrect(self, Rect2(-60.0, 40.0, lin + 60.0, 720.0), 0.0, P["metal1"], P["metal2"], 3.0, 8)
-	Art.rrect(self, Rect2(rin, 40.0, 1400.0 - rin, 720.0), 0.0, P["metal1"], P["metal2"], 3.0, 8)
-	var y := 60.0
-	while y < 740.0:
-		Art.poly(self, PackedVector2Array([Vector2(lin, y), Vector2(lin + 26.0, y + 18.0), Vector2(lin, y + 36.0)]), Color("c9d3df"))
-		Art.poly(self, PackedVector2Array([Vector2(rin, y), Vector2(rin - 26.0, y + 18.0), Vector2(rin, y + 36.0)]), Color("c9d3df"))
-		y += 36.0
-	Art.rrect(self, Rect2(lin - 30.0, 40.0, 24.0, 720.0), 0.0, Color(P["metal3"], 0.35))
-	Art.rrect(self, Rect2(rin + 6.0, 40.0, 24.0, 720.0), 0.0, Color(P["metal3"], 0.35))
-	if int(wd[1]) == 1:
-		_bang(Vector2(lin + 70.0, 300.0), 0.5 + 0.5 * _blink(12.0))
-		_bang(Vector2(rin - 70.0, 300.0), 0.5 + 0.5 * _blink(12.0))
+# --- serra
 
-
-func _portal_draw(p: Vector2, col: Color, r: float) -> void:
-	for q in 4:
-		Art.ellipse(self, p, 30.0 - q * 5.0, r + 8.0 - q * 8.0, Color(col, 0.18 + 0.12 * q))
-	Art.ellipse(self, p, 14.0, r * 0.72, Color(0.04, 0.04, 0.1, 0.9))
-	for i in 7:
-		var a := t * 4.0 + i * TAU / 7.0
-		Art.circ(self, p + Vector2(cos(a) * 22.0, sin(a) * (r - 4.0)), 3.0, Color(col.lightened(0.5), 0.9))
-
-
-func _wave_draw(h: Dictionary) -> void:
-	var bw := _bigwave(h)
-	var dir: int = bw["dir"]
-	var y: float = h["y"]
-	var hh: float = h["h"]
-	if int(bw["s"]) == 1:
-		var ex := 190.0 if dir > 0 else 1090.0
-		_bang(Vector2(ex, y - hh - 30.0), 0.5 + 0.5 * _blink(10.0))
-		_chevron(Vector2(ex + dir * 50.0, y - hh - 30.0), float(dir), Color(0.6, 0.85, 1.0, 0.8))
-		for i in 10:
-			var sx := ex + dir * fposmod(i * 37.0 + t * 200.0, 120.0)
-			Art.circ(self, Vector2(sx, y - 10.0 - fposmod(i * 29.0 + t * 90.0, 60.0)), 4.0, Color(0.8, 0.95, 1.0, 0.6))
-		return
-	if int(bw["s"]) != 2:
-		return
-	var r: Rect2 = bw["r"]
-	var xf := r.end.x if dir > 0 else r.position.x
-	var xb := r.position.x if dir > 0 else r.end.x
-	var top := r.position.y
-	var pts := PackedVector2Array([Vector2(xb, top + 50.0), Vector2(xf - dir * 90.0, top + 6.0),
-		Vector2(xf - dir * 20.0, top), Vector2(xf + dir * 14.0, top + 26.0), Vector2(xf, top + 80.0),
-		Vector2(xf + dir * 6.0, y), Vector2(xb, y)])
-	Art.poly(self, pts, Color(0.18, 0.5, 0.88, 0.88))
-	Art.poly(self, PackedVector2Array([Vector2(xb, top + 80.0), Vector2(xf - dir * 80.0, top + 30.0),
-		Vector2(xf - dir * 10.0, top + 40.0), Vector2(xf, top + 90.0), Vector2(xf, y), Vector2(xb, y)]), Color(0.1, 0.35, 0.7, 0.5))
-	for i in 9:
-		Art.circ(self, Vector2(xf - dir * (6.0 + i * 15.0), top + 8.0 + 6.0 * sin(t * 8.0 + i) + i * 2.0), 7.0, Color(1, 1, 1, 0.85))
-	for i in 6:
-		var ly := top + 40.0 + i * 18.0
-		draw_line(Vector2(xb, ly), Vector2(xf - dir * 30.0, ly), Color(1, 1, 1, 0.18), 2.0, true)
-
-
-func _spider_draw(h: Dictionary) -> void:
-	var sp := _spider_pos(h)
-	var r: float = h["r"]
-	draw_line(Vector2(sp.x, -20.0), sp, Color(1, 1, 1, 0.6), 2.0, true)
-	var leg := Color(0.1, 0.05, 0.15)
-	for k in 4:
-		var a := 0.4 + k * 0.35
-		for sd in [-1.0, 1.0]:
-			var kn := sp + Vector2(sd * cos(a) * r * 1.6, -sin(a) * r * 1.1 + sin(t * 8.0 + k) * 2.0)
-			var ft := sp + Vector2(sd * (r * 2.2 + k * 3.0), r * 0.7 + k * 4.0 - 4.0)
-			draw_line(sp, kn, leg, 3.0, true)
-			draw_line(kn, ft, leg, 3.0, true)
-	Art.circ(self, sp, r, Color("2a1a3a"))
-	Art.circ(self, sp + Vector2(0.0, -r * 0.7), r * 0.62, Color("3a2650"))
-	Art.circ(self, sp + Vector2(-5.0, -r * 0.8), 3.5, Color(1, 0.2, 0.2))
-	Art.circ(self, sp + Vector2(5.0, -r * 0.8), 3.5, Color(1, 0.2, 0.2))
-	Art.circ(self, sp + Vector2(-r * 0.3, r * 0.2), r * 0.25, Color(1, 1, 1, 0.12))
-
-
-func _web_draw(h: Dictionary) -> void:
-	var x0: float = h["x0"]
-	var x1: float = h["x1"]
-	var y0: float = h["y0"]
-	var y1: float = h["y1"]
-	var c := Vector2((x0 + x1) / 2.0, (y0 + y1) / 2.0)
-	var hw := (x1 - x0) / 2.0
-	var hh := (y1 - y0) / 2.0
-	Art.rrect(self, Rect2(x0, y0, x1 - x0, y1 - y0), 8.0, Color(1, 1, 1, 0.05))
-	for k in 8:
-		var a := k * TAU / 8.0
-		draw_line(c, c + Vector2(cos(a) * hw, sin(a) * hh), Color(1, 1, 1, 0.45), 1.5, true)
-	for ring in [0.3, 0.6, 0.95]:
-		var pts := PackedVector2Array()
-		for k in 9:
-			var a := k * TAU / 8.0
-			pts.append(c + Vector2(cos(a) * hw * ring, sin(a) * hh * ring) * (1.0 + 0.02 * sin(t * 2.0 + k)))
-		Art.polyline(self, pts, Color(1, 1, 1, 0.4), 1.5, true)
-
-
-func _tornado_draw(h: Dictionary) -> void:
-	var tw := _tornado(h)
-	var x: float = tw[0]
-	var y: float = h["y"]
-	var st: int = tw[1]
-	if st == 0:
-		return
-	if st == 1:
-		_bang(Vector2(x, y - 70.0), 0.5 + 0.5 * _blink(10.0))
-		for i in 8:
-			Art.circ(self, Vector2(x + sin(t * 9.0 + i * 1.7) * (10.0 + i * 3.0), y - 4.0 - fposmod(t * 70.0 + i * 11.0, 40.0)),
-				3.0, Color(0.85, 0.8, 0.7, 0.6))
-		return
-	for i in 16:
-		var yy := y - i * 36.0
-		var w := 16.0 + i * 6.5
-		var wob := sin(t * 5.0 + i * 0.7) * (6.0 + i * 1.2)
-		Art.ellipse(self, Vector2(x + wob, yy), w, 10.0, Color(0.78, 0.82, 0.88, 0.32))
-		Art.ellipse(self, Vector2(x + wob, yy), w * 0.6, 6.0, Color(0.95, 0.97, 1.0, 0.35))
-	for i in 14:
-		var a := t * 6.0 + i * 1.9
-		var yy2 := y - fposmod(i * 41.0 + t * 120.0, 560.0)
-		Art.circ(self, Vector2(x + cos(a) * (20.0 + (y - yy2) * 0.11), yy2), 3.0, Color(0.5, 0.4, 0.3, 0.7))
-
-
-func _tide_draw(h: Dictionary) -> void:
-	var lv := _tide(h)
-	var pts := PackedVector2Array()
-	pts.append(Vector2(-20, 760))
-	var x := -20.0
-	while x <= 1300.0:
-		pts.append(Vector2(x, lv + sin(x * 0.02 + t * 2.0) * 5.0))
-		x += 30.0
-	pts.append(Vector2(1300, 760))
-	Art.poly(self, pts, Color(0.15, 0.5, 0.85, 0.55))
-	var top := PackedVector2Array()
-	for i in range(1, pts.size() - 1):
-		top.append(pts[i])
-	Art.polyline(self, top, Color(0.85, 0.97, 1.0, 0.9), 4.0, true)
-	var dir := 1.0 if _cnum(h) % 2 == 0 else -1.0
-	for i in 10:
-		var bx := fposmod(i * 131.0 + t * 90.0 * dir, 1300.0)
-		_chevron_small(Vector2(bx, lv + 26.0 + 14.0 * sin(i)), dir)
-	for i in 8:
-		Art.circ(self, Vector2(fposmod(i * 157.0, 1280.0), lv + 20.0 + fposmod(i * 37.0 - t * 40.0, 80.0)), 3.0, Color(1, 1, 1, 0.4))
-
-
-func _chevron(p: Vector2, dir: float, col: Color) -> void:
-	var pts := PackedVector2Array([p + Vector2(-dir * 14.0, -20.0), p + Vector2(dir * 10.0, 0.0), p + Vector2(-dir * 14.0, 20.0),
-		p + Vector2(-dir * 2.0, 20.0), p + Vector2(dir * 22.0, 0.0), p + Vector2(-dir * 2.0, -20.0)])
-	Art.poly(self, pts, col)
-
-
-func _chevron_small(p: Vector2, dir: float) -> void:
-	Art.polyline(self, PackedVector2Array([p + Vector2(-dir * 4.0, -3.0), p + Vector2(dir * 2.0, 0.0), p + Vector2(-dir * 4.0, 3.0)]),
-		YELLOW, 2.0, true)
+func _rail(a: Vector2, b: Vector2) -> void:
+	var s := (b - a).normalized().orthogonal()
+	Art.polyline(self, PackedVector2Array([a, b]), Hz.INK, 8.0)
+	Art.polyline(self, PackedVector2Array([a, b]), Color("7d879c"), 5.0)
+	Art.polyline(self, PackedVector2Array([a + s * 0.5, b + s * 0.5]), Color("2a2438"), 1.5)
+	var n := int(a.distance_to(b) / 34.0)
+	for i in range(1, n):
+		Art.circ(self, a.lerp(b, float(i) / n), 1.8, Color("d5deea"))
+	for e in [a, b]:
+		Hz.ocirc(self, e, 11.0, Color("5a6478"))
+		Hz.bolt_head(self, e, 4.0)
 
 
 func _saw(p: Vector2, r: float) -> void:
-	var pts := PackedVector2Array()
 	var rot := t * 14.0 + Time.get_ticks_msec() * 0.002
-	for k in 32:
-		var a := rot + k * TAU / 32.0
-		var rr := r if k % 2 == 0 else r * 0.78
-		pts.append(p + Vector2(cos(a), sin(a)) * rr)
-	Art.circ(self, p, r + 6.0, Color(1, 0.4, 0.3, 0.12))
-	Art.poly(self, pts, Color("d5dde6"))
-	Art.circ(self, p, r * 0.62, Color("aeb8c4"))
-	Art.circ(self, p, r * 0.25, Color("4a4f5a"))
-	for k in 3:
-		var a := rot * 0.5 + k * TAU / 3.0
-		Art.circ(self, p + Vector2(cos(a), sin(a)) * r * 0.42, 2.5, Color("6a7280"))
-
-
-func _spiked_ball(p: Vector2, r: float) -> void:
-	for k in 10:
-		var a := k * TAU / 10.0 + t * 0.5
-		var d := Vector2(cos(a), sin(a))
-		Art.poly(self, PackedVector2Array([p + d * r * 0.8 + d.orthogonal() * 7.0, p + d * r * 0.8 - d.orthogonal() * 7.0,
-			p + d * (r + 14.0)]), Color("8e99a8"))
-	Art.circ(self, p, r, Color("4a4a58"))
-	Art.circ(self, p + Vector2(-r * 0.3, -r * 0.35), r * 0.3, Color(1, 1, 1, 0.25))
-
-
-func _lava_draw(h: Dictionary) -> void:
-	var lv_info := _lava(h)
-	var lv: float = lv_info[0]
+	var teeth := 12
+	Hz.glow(self, p, r + 16.0, Color(1, 0.35, 0.25, 0.4))
 	var pts := PackedVector2Array()
-	pts.append(Vector2(-20, 760))
-	var x := -20.0
-	while x <= 1300.0:
-		pts.append(Vector2(x, lv + sin(x * 0.03 + t * 3.0) * 5.0))
-		x += 40.0
-	pts.append(Vector2(1300, 760))
-	draw_rect(Rect2(-20, lv - 40.0, 1320, 40), Color(1, 0.4, 0.1, 0.08))
-	Art.poly(self, pts, Color("e2431c"))
-	var top := PackedVector2Array()
-	for i in range(1, pts.size() - 1):
-		top.append(pts[i])
-	Art.polyline(self, top, Color("ffb347"), 6.0, true)
-	for i in 12:
-		var bx := fposmod(i * 113.0 + sin(t + i) * 20.0, 1280.0)
-		var by := lv + 14.0 + fposmod(i * 29.0 - t * 30.0, 60.0)
-		Art.circ(self, Vector2(bx, by), 4.0 + 2.0 * sin(t * 3.0 + i), Color("ff8a3a"))
-	if lv_info[1]:
-		var a := _blink(10.0)
-		for bx2 in [200.0, 640.0, 1080.0]:
-			_bang(Vector2(bx2, minf(lv - 50.0, 560.0)), 0.5 + 0.5 * a)
-		for i in 10:
-			Art.circ(self, Vector2(fposmod(i * 131.0, 1280.0), lv - 4.0 - fposmod(t * 60.0 + i * 13.0, 40.0)), 5.0,
-				Color(1, 0.6, 0.2, 0.6))
+	for k in teeth:
+		var a := rot + k * TAU / teeth
+		pts.append(p + Vector2(cos(a), sin(a)) * r * 0.76)
+		pts.append(p + Vector2(cos(a + 0.12), sin(a + 0.12)) * (r + 2.0))
+		pts.append(p + Vector2(cos(a + 0.3), sin(a + 0.3)) * r * 0.86)
+	Hz.opoly(self, pts, Color("e4ebf5"), 3.0)
+	Art.circ(self, p, r * 0.7, Color("8d99ad"))
+	Art.circ(self, p + Vector2(-r * 0.06, -r * 0.06), r * 0.62, Color("bdc7d8"))
+	for k in 4:
+		var a := rot * 0.5 + k * TAU / 4.0
+		Art.circ(self, p + Vector2(cos(a), sin(a)) * r * 0.43, r * 0.13, Color("565f73"))
+	Hz.ocirc(self, p, r * 0.22, Color("c8553d"), 2.0)
+	Art.circ(self, p + Vector2(-2, -2), r * 0.08, Color.WHITE)
+	# reflexo do giro (fixo na tela)
+	Art.arc(self, p, r * 0.54, -2.6, -1.4, 8, Color(1, 1, 1, 0.8), 3.0)
+	Art.arc(self, p, r + 7.0, rot, rot + 1.1, 8, Color(1, 1, 1, 0.35), 2.0)
+	Art.arc(self, p, r + 7.0, rot + PI, rot + PI + 1.1, 8, Color(1, 1, 1, 0.35), 2.0)
 
 
-func _train_draw(h: Dictionary, P: Dictionary) -> void:
+# --- laser
+
+func _turret(h: Dictionary, side: float, P: Dictionary) -> void:
+	var ex: float = h["x0"] if side < 0.0 else h["x1"]
+	var y: float = h["y"]
+	var inw := -side   # direção para dentro do palco
+	Art.rrect(self, Rect2(ex - 20.0, y - 21.0, 40.0, 42.0), 10.0, P["metal1"], Hz.INK, 3.0)
+	Art.rrect(self, Rect2(ex - 14.0, y - 17.0, 28.0, 8.0), 4.0, P["metal3"])
+	Hz.tube(self, Rect2(ex + (10.0 if inw > 0.0 else -24.0), y - 9.0, 14.0, 18.0), P["metal1"], false)
+	for q: float in [-12.0, 12.0]:
+		Hz.bolt_head(self, Vector2(ex - inw * 10.0, y + q), 2.5)
+	var on := _laser_state(h)
+	var lc := Color("6a2430")
+	if on == 2:
+		lc = Color("ff2a45")
+	elif on == 1:
+		lc = Color("ffae2a").lerp(Color("ff3a2a"), _blink(20.0))
+	if on > 0:
+		Hz.glow(self, Vector2(ex + inw * 24.0, y), 20.0, Color(lc, 0.9))
+	Hz.ocirc(self, Vector2(ex + inw * 24.0, y), 7.0, lc, 2.0)
+	Art.circ(self, Vector2(ex + inw * 22.0, y - 2.0), 2.0, Color.WHITE)
+
+
+func _laser_draw(h: Dictionary) -> void:
+	var st := _laser_state(h)
+	var a := Vector2(float(h["x0"]) + 28.0, float(h["y"]))
+	var b := Vector2(float(h["x1"]) - 28.0, float(h["y"]))
+	if st == 1:
+		var al := 0.35 + 0.6 * _blink(18.0)
+		var x := a.x + fposmod(t * 90.0, 28.0)
+		while x < b.x - 12.0:
+			Art.rrect(self, Rect2(x, a.y - 2.0, 14.0, 4.0), 2.0, Color(1, 0.35, 0.35, al))
+			x += 28.0
+		for e in [a, b]:
+			Art.sparkle(self, e, 9.0 + 6.0 * _blink(14.0), Color(1, 0.8, 0.6, al), t * 5.0)
+	elif st == 2:
+		var w := 15.0 + 3.0 * sin(t * 55.0)
+		Hz.beam(self, a, b, w, w, Color("ff1f4b"), Color("fff0f5"))
+		var wavy := PackedVector2Array()
+		var x2 := a.x
+		while x2 < b.x:
+			wavy.append(Vector2(x2, a.y + sin(x2 * 0.09 - t * 40.0) * 7.0))
+			x2 += 18.0
+		wavy.append(b)
+		Art.polyline(self, wavy, Color(1, 0.7, 0.8, 0.8), 2.0)
+		for e in [a, b]:
+			Hz.glow(self, e, 28.0, Color(1, 0.5, 0.6, 0.9))
+			Art.sparkle(self, e, 20.0, Color.WHITE, t * 8.0)
+
+
+# --- vento
+
+func _wind_draw(h: Dictionary) -> void:
+	var w := _wind(h)
+	var dir: float = w[0]
+	if w[2]:
+		var al := 0.45 + 0.55 * _blink(10.0)
+		for q in 3:
+			_chevron(Vector2(640.0 + (q - 1) * 56.0 * dir, 86.0), dir, Color(0.85, 0.95, 1.0, al * (0.5 + q * 0.25)))
+		return
+	if float(w[1]) <= 0.0:
+		return
+	var s: float = float(w[1]) / float(h["force"])
+	for i in 16:
+		var y := fposmod(i * 67.0, 500.0) + 50.0
+		var x := fposmod(i * 211.0 + t * (850.0 + i * 25.0) * dir, 1600.0) - 160.0
+		var ln := 90.0 + fposmod(i * 37.0, 70.0)
+		var pts := PackedVector2Array()
+		for q in 7:
+			var k := q / 6.0
+			pts.append(Vector2(x - dir * ln * (1.0 - k), y + sin(k * 3.6 + i) * 6.0))
+		if i % 3 == 0:   # redemoinho na ponta
+			var c := pts[6] + Vector2(0, -11.0)
+			for q in 9:
+				var a := PI / 2.0 - dir * q * 0.55
+				pts.append(c + Vector2(cos(a), sin(a)) * (11.0 - q * 0.7))
+		Art.polyline(self, pts, Color(1, 1, 1, 0.55 * s), 3.0)
+	for i in 9:   # folhas arrastadas
+		var lp := Vector2(fposmod(i * 163.0 + t * 700.0 * dir, 1500.0) - 110.0,
+			120.0 + fposmod(i * 89.0, 380.0) + sin(t * 5.0 + i) * 22.0)
+		var la := t * 9.0 + i
+		var u := Vector2(cos(la), sin(la))
+		var lc := Color("9ad06a") if i % 2 == 0 else Color("e8a04a")
+		Art.poly(self, PackedVector2Array([lp + u * 8.0, lp + u.orthogonal() * 3.5, lp - u * 8.0, lp - u.orthogonal() * 3.5]),
+			Color(lc, s))
+
+
+# --- trem
+
+func _track(y: float) -> void:
+	var sx := 244.0
+	while sx < 1030.0:
+		Art.rrect(self, Rect2(sx, y - 7.0, 18.0, 8.0), 2.0, Color("7a5236"), Hz.INK, 1.5)
+		sx += 30.0
+	Art.fill_rect(self, Rect2(240.0, y - 10.0, 800.0, 5.0), Hz.INK)
+	Art.fill_rect(self, Rect2(240.0, y - 9.0, 800.0, 3.0), Color("c8d0de"))
+
+
+func _train_draw(h: Dictionary) -> void:
 	var tr := _train(h)
 	var dir: int = tr["dir"]
 	var y: float = h["y"]
-	draw_line(Vector2(240, y - 2.0), Vector2(1040, y - 2.0), Color(0.55, 0.55, 0.6), 3.0)
-	# semáforos nas pontas
-	for sx in [228.0, 1052.0]:
-		Art.rrect(self, Rect2(sx - 3.0, y - 110.0, 6.0, 110.0), 2.0, Color(0.2, 0.2, 0.25))
-		Art.rrect(self, Rect2(sx - 12.0, y - 130.0, 24.0, 34.0), 6.0, DARK)
-		var on := int(tr["s"]) == 1
-		var lit := Color(1, 0.2, 0.2, 0.4 + 0.6 * _blink(14.0)) if on else Color(0.35, 0.1, 0.1)
-		Art.circ(self, Vector2(sx, y - 113.0), 8.0, lit)
-		if on:
-			Art.circ(self, Vector2(sx, y - 113.0), 20.0, Color(1, 0.2, 0.2, 0.2 * _blink(14.0)))
-	if int(tr["s"]) == 1:
-		var a := 0.5 + 0.5 * _blink(10.0)
+	var warn := int(tr["s"]) == 1
+	for sx: float in [226.0, 1054.0]:   # semáforos
+		Hz.tube(self, Rect2(sx - 4.0, y - 108.0, 8.0, 108.0), Color("6a7488"))
+		Art.rrect(self, Rect2(sx - 14.0, y - 150.0, 28.0, 46.0), 9.0, Color("2a2436"), Hz.INK, 3.0)
+		for q in 2:
+			var lit := warn and (int(t * 6.0) % 2 == q)
+			var lp := Vector2(sx, y - 138.0 + q * 21.0)
+			if lit:
+				Hz.glow(self, lp, 24.0, Color(1, 0.2, 0.2, 0.9))
+			Art.circ(self, lp, 7.5, Color("ff3a3a") if lit else Color("5a1c22"))
+			Art.circ(self, lp + Vector2(-2.5, -2.5), 2.0, Color(1, 1, 1, 0.8 if lit else 0.25))
+	if warn:
+		var al := 0.5 + 0.5 * _blink(10.0)
 		var ex := 200.0 if dir > 0 else 1080.0
-		_bang(Vector2(ex, y - 170.0), a)
-		_chevron(Vector2(ex + dir * 50.0, y - 170.0), float(dir), Color(1, 0.3, 0.25, a))
+		_bang(Vector2(ex, y - 190.0), al)
+		_chevron(Vector2(ex + dir * 52.0, y - 190.0), float(dir), Color(1, 0.35, 0.25, al))
 		return
 	if int(tr["s"]) != 2:
 		return
@@ -1832,29 +1588,70 @@ func _train_draw(h: Dictionary, P: Dictionary) -> void:
 	var car := 150.0
 	var n := int(r.size.x / car)
 	for i in n:
-		var cx0 := r.position.x + i * car
-		var is_loco := (dir > 0 and i == n - 1) or (dir < 0 and i == 0)
-		var body := Rect2(cx0 + 4.0, r.position.y + (0.0 if is_loco else 12.0), car - 8.0, r.size.y - (16.0 if is_loco else 28.0))
-		var col := Color("c8553d") if is_loco else Color("3d6fa8")
-		Art.rrect(self, body, 10.0, col, col.darkened(0.45), 3.0, 6)
-		if is_loco:
-			var wx := body.position.x + (body.size.x - 44.0 if dir > 0 else 14.0)
-			Art.rrect(self, Rect2(wx, body.position.y + 10.0, 30.0, 22.0), 5.0, Color("bfe6f8"))
-			var lx := body.end.x if dir > 0 else body.position.x
-			Art.circ(self, Vector2(lx, body.end.y - 18.0), 7.0, Color("fff3a0"))
-			Art.circ(self, Vector2(lx + dir * 30.0, body.end.y - 18.0), 26.0, Color(1, 0.95, 0.6, 0.18))
+		var cx := r.position.x + i * car
+		var loco := (dir > 0 and i == n - 1) or (dir < 0 and i == 0)
+		Art.fill_rect(self, Rect2(cx - 6.0, y - 30.0, 12.0, 6.0), Hz.INK)   # engate
+		if loco:
+			_loco(cx, y, r.size.y, dir)
 		else:
+			var col := Color("3d78b8") if i % 2 == 0 else Color("3f9a78")
+			var body := Rect2(cx + 4.0, r.position.y + 10.0, car - 8.0, r.size.y - 26.0)
+			Art.rrect(self, Rect2(body.position + Vector2(-2, -8), Vector2(body.size.x + 4.0, 16.0)), 7.0, col.darkened(0.3), Hz.INK, 3.0)
+			Art.rrect(self, body, 7.0, col, Hz.INK, 3.0)
+			Art.fill_rect(self, Rect2(body.position.x + 3.0, body.end.y - 14.0, body.size.x - 6.0, 7.0), Color("f4c33a"))
 			for q in 3:
-				Art.rrect(self, Rect2(body.position.x + 12.0 + q * 42.0, body.position.y + 8.0, 28.0, 16.0), 4.0, Color("bfe6f8"))
-		for wx2 in [body.position.x + 26.0, body.end.x - 26.0]:
-			Art.circ(self, Vector2(wx2, y - 10.0), 11.0, Color("2a2a34"))
-			Art.circ(self, Vector2(wx2, y - 10.0), 4.0, Color("8e99a8"))
-	# vento do trem
-	for i in 6:
-		var sx2 := r.position.x - dir * (30.0 + i * 25.0) if dir > 0 else r.end.x - dir * (30.0 + i * 25.0)
-		draw_line(Vector2(sx2, r.position.y + 10.0 + i * 10.0), Vector2(sx2 - dir * 50.0, r.position.y + 10.0 + i * 10.0),
-			Color(1, 1, 1, 0.3), 2.0)
+				var wr := Rect2(body.position.x + 12.0 + q * 43.0, body.position.y + 12.0, 31.0, 22.0)
+				Art.rrect(self, wr, 5.0, Color("ffe9a0"), Hz.INK, 2.5)
+				Art.poly(self, PackedVector2Array([wr.position + Vector2(5, 19), wr.position + Vector2(17, 3),
+					wr.position + Vector2(23, 3), wr.position + Vector2(11, 19)]), Color(1, 1, 1, 0.55))
+		for wx in [cx + 30.0, cx + car - 30.0]:
+			_train_wheel(Vector2(wx, y - 13.0), r.position.x / 13.0)
+	for i in 7:   # riscos de velocidade
+		var tail := r.position.x if dir > 0 else r.end.x
+		var sx2 := tail - dir * (20.0 + fposmod(i * 61.0, 90.0))
+		Art.polyline(self, PackedVector2Array([Vector2(sx2, r.position.y + 6.0 + i * 11.0),
+			Vector2(sx2 - dir * 70.0, r.position.y + 6.0 + i * 11.0)]), Color(1, 1, 1, 0.45), 3.0)
 
+
+## Locomotiva (desenhada de frente para `dir`).
+func _loco(cx: float, y: float, hh: float, dir: int) -> void:
+	var top := y - hh
+	var red := Color("d6483a")
+	var cab_x := cx + 4.0 if dir > 0 else cx + 150.0 - 62.0
+	var boil_x := cx + 60.0 if dir > 0 else cx + 150.0 - 138.0
+	var cab := Rect2(cab_x, top, 58.0, hh - 16.0)
+	var boiler := Rect2(boil_x, top + 24.0, 78.0, hh - 40.0)
+	var mx := cx if dir > 0 else cx + 150.0
+	Hz.opoly(self, PackedVector2Array([Vector2(mx + dir * 136.0, y - 34.0), Vector2(mx + dir * 166.0, y - 8.0),
+		Vector2(mx + dir * 136.0, y - 8.0)]), Color("f4c33a"))
+	var ch := mx + dir * 108.0
+	Hz.opoly(self, PackedVector2Array([Vector2(ch - 9.0, top + 26.0), Vector2(ch + 9.0, top + 26.0), Vector2(ch + 15.0, top - 2.0),
+		Vector2(ch - 15.0, top - 2.0)]), Color("3a3450"))
+	for q in 5:
+		var k := fposmod(t * 2.4 + q * 0.2, 1.0)
+		Art.circ(self, Vector2(ch - dir * k * 120.0, top - 12.0 - k * 50.0), 10.0 + k * 20.0, Color(0.92, 0.92, 0.96, 0.75 * (1.0 - k)))
+	Hz.tube(self, boiler, red, false)
+	for q in 3:
+		Art.fill_rect(self, Rect2(boiler.position.x + 14.0 + q * 24.0, boiler.position.y + 1.5, 5.0, boiler.size.y - 3.0), Color("f4c33a"))
+	Art.rrect(self, cab, 9.0, red.darkened(0.12), Hz.INK, 3.0)
+	Art.rrect(self, Rect2(cab.position + Vector2(-4, -7), Vector2(66, 13)), 6.0, Color("3a3450"), Hz.INK, 3.0)
+	Art.rrect(self, Rect2(cab.position + Vector2(13, 13), Vector2(32, 24)), 6.0, Color("bfe6f8"), Hz.INK, 2.5)
+	var lp := Vector2(mx + dir * 140.0, boiler.get_center().y)
+	Hz.beam(self, lp, lp + Vector2(dir * 130.0, 0), 8.0, 36.0, Color(1, 0.9, 0.5), Color(1, 1, 0.9, 0.35))
+	Hz.ocirc(self, lp, 10.0, Color("fff3a0"))
+
+
+func _train_wheel(c: Vector2, spin: float) -> void:
+	Hz.ocirc(self, c, 12.0, Color("4a4460"), 2.5)
+	Art.circ(self, c, 7.5, Color("9aa4b8"))
+	for q in 3:
+		var a := spin + q * PI / 3.0
+		var u := Vector2(cos(a), sin(a)) * 7.0
+		Art.polyline(self, PackedVector2Array([c - u, c + u]), Color("4a4460"), 2.0)
+	Art.circ(self, c, 2.5, Color.WHITE)
+
+
+# --- prensa, esteira, choque
 
 func _crusher_draw(h: Dictionary, P: Dictionary) -> void:
 	var cr := _crusher(h)
@@ -1864,102 +1661,305 @@ func _crusher_draw(h: Dictionary, P: Dictionary) -> void:
 	var w: float = h["w"]
 	var gy: float = h["y"]
 	if ph == 1:
-		var a := 0.25 + 0.35 * _blink(18.0)
-		draw_rect(Rect2(x - w / 2.0, gy - 6.0, w, 6.0), Color(1, 0.2, 0.15, a + 0.3))
-		draw_rect(Rect2(x - w / 2.0, bottom, w, gy - bottom), Color(1, 0.2, 0.15, a * 0.25))
+		var a := 0.3 + 0.5 * _blink(18.0)
+		Hz.vgrad(self, Rect2(x - w / 2.0, bottom, w, gy - bottom), Color(1, 0.2, 0.15, 0.0), Color(1, 0.2, 0.15, a * 0.6))
 		_bang(Vector2(x, gy - 50.0), 0.6 + 0.4 * _blink(10.0))
 	var jit := Vector2(sin(t * 80.0) * 3.0, 0.0) if ph == 1 else Vector2.ZERO
 	var r := _crusher_rect(h, bottom)
 	r.position += jit
-	Art.rrect(self, Rect2(x - 13.0 + jit.x, -20.0, 26.0, r.position.y + 24.0), 4.0, P["metal2"])
-	draw_line(Vector2(x - 5.0 + jit.x, -20.0), Vector2(x - 5.0 + jit.x, r.position.y), Color(P["metal3"], 0.6), 3.0)
-	Art.rrect(self, r, 8.0, P["metal1"], P["metal2"], 3.0, 8)
-	var sx := r.position.x + 6.0
-	while sx < r.end.x - 18.0:
-		Art.poly(self, PackedVector2Array([Vector2(sx, r.end.y - 4.0), Vector2(sx + 8.0, r.end.y - 18.0),
-			Vector2(sx + 18.0, r.end.y - 18.0), Vector2(sx + 10.0, r.end.y - 4.0)]), YELLOW)
-		sx += 22.0
+	Hz.tube(self, Rect2(x - 20.0 + jit.x, -20.0, 40.0, 50.0), P["metal2"])
+	Hz.tube(self, Rect2(x - 12.0 + jit.x, 20.0, 24.0, maxf(r.position.y - 12.0, 4.0)), Color("c4cede"))
+	var ry := 50.0
+	while ry < r.position.y - 20.0:
+		Art.rrect(self, Rect2(x - 16.0 + jit.x, ry, 32.0, 8.0), 3.0, P["metal1"], Hz.INK, 2.0)
+		ry += 46.0
+	Art.rrect(self, Rect2(x - 26.0 + jit.x, r.position.y - 12.0, 52.0, 18.0), 6.0, P["metal2"], Hz.INK, 3.0)
+	Art.rrect(self, r, 10.0, P["metal1"], Hz.INK, 3.0, 8)
+	Art.rrect(self, Rect2(r.position + Vector2(7, 6), Vector2(r.size.x - 14.0, 12.0)), 5.0, P["metal3"])
+	Art.rrect(self, Rect2(r.position + Vector2(12, 26), Vector2(r.size.x - 24.0, 28.0)), 6.0, Color(0, 0, 0, 0.18))
+	var eye := Color("ff4a3a") if ph >= 1 and ph <= 3 else Color("7affc0")
+	var ec := Vector2(r.get_center().x, r.position.y + 40.0)
+	Hz.glow(self, ec, 18.0, Color(eye, 0.8))
+	Hz.ocirc(self, ec, 7.0, eye, 2.0)
+	Hz.stripes(self, Rect2(r.position.x + 3.0, r.end.y - 26.0, r.size.x - 6.0, 16.0))
+	var nt := int(w / 19.0)
+	for q in nt:
+		var tx := r.position.x + (q + 0.5) * r.size.x / nt
+		Hz.spike(self, Vector2(tx, r.end.y - 9.0), Vector2(tx, r.end.y + 2.0), 8.0)
 	for q in 2:
-		Art.circ(self, Vector2(r.position.x + 14.0 + q * (w - 28.0), r.position.y + 14.0), 4.0, P["metal2"])
+		Hz.bolt_head(self, Vector2(r.position.x + 12.0 + q * (w - 24.0), r.position.y + 34.0))
+		Hz.bolt_head(self, Vector2(r.position.x + 12.0 + q * (w - 24.0), r.position.y + 50.0))
+
+
+func _conveyor_draw(h: Dictionary) -> void:
+	var y: float = h["y"]
+	var x0: float = h["x0"]
+	var x1: float = h["x1"]
+	var v: float = h["v"]
+	var span := x1 - x0
+	Art.rrect(self, Rect2(x0 - 4.0, y - 7.0, span + 8.0, 20.0), 10.0, Color("2c2a3a"), Hz.INK, 3.0)
+	var x := x0 + fposmod(t * v, 22.0)
+	while x < x1 - 8.0:
+		Art.fill_rect(self, Rect2(x, y - 5.0, 8.0, 5.0), Color("5c5a70"))
+		x += 22.0
+	for e in [x0 + 8.0, x0 + span / 3.0, x0 + span * 2.0 / 3.0, x1 - 8.0]:
+		var c := Vector2(e, y + 4.0)
+		Hz.ocirc(self, c, 7.0, Color("9aa4b8"), 2.0)
+		var a := t * v / 8.0
+		var u := Vector2(cos(a), sin(a)) * 5.0
+		Art.polyline(self, PackedVector2Array([c - u, c + u]), Hz.INK, 2.0)
+		Art.polyline(self, PackedVector2Array([c - u.orthogonal(), c + u.orthogonal()]), Hz.INK, 2.0)
+	var d := signf(v)
+	for q in int(span / 56.0):
+		var cx := x0 + 8.0 + fposmod(q * 56.0 + t * v, span - 16.0)
+		var pts := PackedVector2Array([Vector2(cx - d * 6.0, y - 16.0), Vector2(cx + d * 3.0, y - 11.0), Vector2(cx - d * 6.0, y - 6.0)])
+		Art.polyline(self, pts, Hz.INK, 6.0)
+		Art.polyline(self, pts, YELLOW, 3.0)
 
 
 func _electric_draw(h: Dictionary) -> void:
 	var y: float = h["y"]
 	var segs: Array = h["segs"]
-	for sg in segs:
-		Art.rrect(self, Rect2(float(sg[0]), y - 4.0, float(sg[1]) - float(sg[0]), 6.0), 3.0, Color(0.15, 0.3, 0.45),
-			Color(0.4, 0.8, 1.0, 0.4), 1.5)
 	var c := _cyc(h)
 	var wn: float = h["warn"]
 	var on: float = h["on"]
 	var cur: Array = h.get("cur", [])
-	for si in cur:
-		var sg: Array = segs[si]
+	for i in segs.size():
+		var sg: Array = segs[i]
 		var x0: float = sg[0]
 		var x1: float = sg[1]
-		if c < wn:
-			var a := 0.3 + 0.7 * _blink(16.0)
-			Art.rrect(self, Rect2(x0, y - 5.0, x1 - x0, 8.0), 4.0, Color(1, 0.9, 0.2, 0.35 * a), Color(1, 0.9, 0.3, a), 2.0)
-			for q in 4:
-				var sx := x0 + fposmod(q * 53.0 + t * 200.0, x1 - x0)
-				Art.sparkle(self, Vector2(sx, y - 8.0), 6.0 * a, Color(1, 1, 0.6, a))
-			_bang(Vector2((x0 + x1) / 2.0, y - 70.0), a)
-		elif c < wn + on:
-			Art.rrect(self, Rect2(x0, y - 70.0, x1 - x0, 70.0), 6.0, Color(0.4, 0.8, 1.0, 0.12))
-			var x := x0 + 10.0
-			while x < x1:
-				var pts := PackedVector2Array()
-				for k in 6:
-					pts.append(Vector2(x + sin(t * 47.0 + x + k * 2.1) * 8.0, y - k * 12.0))
-				Art.polyline(self, pts, Color(0.5, 0.9, 1.0, 0.35), 7.0, true)
-				Art.polyline(self, pts, Color(0.9, 1.0, 1.0), 2.5, true)
-				x += 32.0
+		var act := cur.has(i)
+		var live := act and c >= wn and c < wn + on
+		var warn := act and c < wn
+		var al := 0.3 + 0.7 * _blink(16.0)
+		Art.rrect(self, Rect2(x0 + 4.0, y - 5.0, x1 - x0 - 8.0, 9.0), 4.0, Color("24506e"), Hz.INK, 2.0)
+		var gx := x0 + 14.0
+		while gx < x1 - 14.0:
+			Art.fill_rect(self, Rect2(gx, y - 2.0, 8.0, 3.0), Color(1, 0.9, 0.3, al) if warn else Color("4fd0ff"))
+			gx += 17.0
+		if live:
+			Hz.vgrad(self, Rect2(x0, y - 76.0, x1 - x0, 76.0), Color(0.3, 0.8, 1, 0.0), Color(0.3, 0.8, 1, 0.45))
+			var seedv := floorf(t * 18.0)
+			Hz.lightning(self, Vector2(x0 + 6.0, y - 48.0), Vector2(x1 - 6.0, y - 48.0), seedv + i, 3.0, Color("6fe0ff"), 20.0, false)
+			var x := x0 + 28.0
+			while x < x1 - 20.0:
+				Hz.lightning(self, Vector2(x, y - 3.0), Vector2(x + sin(seedv + x) * 22.0, y - 62.0), seedv * 1.7 + x, 2.2,
+					Color("6fe0ff"), 11.0, false)
+				x += 46.0
+		elif warn:
+			for q in 5:
+				var sx := x0 + fposmod(q * 43.0 + t * 190.0, x1 - x0)
+				Art.sparkle(self, Vector2(sx, y - 8.0 - 8.0 * _blink(23.0 + q)), 8.0 * al, Color(1, 1, 0.55, al), t * 6.0)
+			_bang(Vector2((x0 + x1) / 2.0, y - 76.0), al)
+		for ex in [x0 + 6.0, x1 - 6.0]:   # bobinas
+			Hz.tube(self, Rect2(ex - 4.0, y - 46.0, 8.0, 42.0), Color("8d99ad"))
+			for q in 3:
+				Art.rrect(self, Rect2(ex - 9.0, y - 38.0 + q * 11.0, 18.0, 7.0), 3.0, Color("d98a4a"), Hz.INK, 2.0)
+			var tip := Vector2(ex, y - 50.0)
+			if live:
+				Hz.glow(self, tip, 22.0, Color(0.5, 0.9, 1.0, 0.9))
+			elif warn:
+				Hz.glow(self, tip, 22.0, Color(1, 0.9, 0.3, al))
+			Hz.ball(self, tip, 7.0, Color("bff4ff") if live else Color("7ab8d8"), 2.0)
 
 
-func _geyser_draw(h: Dictionary) -> void:
+# --- pêndulo, eixo, gêiser
+
+func _chain(a: Vector2, b: Vector2) -> void:
+	var d := (b - a).normalized()
+	var s := d.orthogonal()
+	var n := int(a.distance_to(b) / 15.0)
+	for i in n:
+		var c := a + d * (i * 15.0 + 8.0)
+		var wide := 7.0 if i % 2 == 0 else 2.5
+		var ring := PackedVector2Array([c - d * 10.0, c - d * 6.0 + s * wide, c + d * 6.0 + s * wide, c + d * 10.0,
+			c + d * 6.0 - s * wide, c - d * 6.0 - s * wide, c - d * 10.0])
+		Art.polyline(self, ring, Hz.INK, 6.0)
+		Art.polyline(self, ring, Color("b8c2d2") if i % 2 == 0 else Color("8d99ad"), 3.0)
+
+
+func _pendulum_draw(h: Dictionary) -> void:
+	var pe := _pendulum(h)
+	var pv: Vector2 = h["pivot"]
+	var bp: Vector2 = pe[0]
+	var r: float = h["r"]
+	var spin := (bp - pv).angle()
+	for k in 2:   # rastro do balanço
+		var back := pv + (bp - pv).rotated(float(int(pe[1])) * 0.07 * (k + 1))
+		Art.circ(self, back, r * (0.95 - k * 0.2), Color(0.8, 0.85, 1.0, 0.14 - k * 0.05))
+	_chain(pv, bp)
+	Hz.ocirc(self, pv, 11.0, YELLOW)
+	Hz.bolt_head(self, pv, 4.0)
+	for k in 10:
+		var a := k * TAU / 10.0 + spin
+		var d := Vector2(cos(a), sin(a))
+		Hz.spike(self, bp + d * r * 0.8, bp + d * (r + 14.0), 8.0)
+	Hz.ball(self, bp, r, Color("66607a"))
+	Art.arc(self, bp, r * 0.72, spin + 0.3, spin + 2.8, 12, Color("3a3450"), 4.0)
+	for k in 4:
+		var a := spin + 0.5 + k * 0.65
+		Art.circ(self, bp + Vector2(cos(a), sin(a)) * r * 0.72, 2.0, Color("c8d0de"))
+
+
+func _hub_draw(h: Dictionary) -> void:
+	var p: Vector2 = h["pos"]
+	var r: float = h["r"]
+	Hz.glow(self, p, r + 36.0, Color(1, 0.35, 0.25, 0.4))
+	for k in 6:
+		var a := t * 3.0 + k * TAU / 6.0
+		var d := Vector2(cos(a), sin(a))
+		var s := d.orthogonal()
+		Hz.opoly(self, PackedVector2Array([p + d * r * 0.7 - s * 9.0, p + d * (r + 8.0) - s * 8.0, p + d * (r + 24.0) + s * 7.0,
+			p + d * (r + 4.0) + s * 5.0, p + d * r * 0.7 + s * 8.0]), Color("dbe4ef"), 2.5)
+		Art.polyline(self, PackedVector2Array([p + d * (r - 2.0) - s * 5.0, p + d * (r + 20.0) + s * 5.0]), Color(1, 1, 1, 0.85), 1.5)
+	Hz.ball(self, p, r, Color("66607a"))
+	for k in 6:
+		var a := -t * 1.5 + k * TAU / 6.0
+		Art.circ(self, p + Vector2(cos(a), sin(a)) * r * 0.7, 2.5, Color("c8d0de"))
+	Hz.glow(self, p, r * 0.8, Color(1, 0.4, 0.2, 0.6 + 0.4 * _blink(6.0)))
+	Hz.ball(self, p, r * 0.42, Color("e8453a"), 2.5)
+
+
+## Estrutura da roda gigante (atrás das plataformas).
+func _wheel(h: Dictionary) -> void:
+	var c: Vector2 = h["pos"]
+	var r: float = h["orbit"]
+	for sd: float in [-90.0, 90.0]:
+		var leg := PackedVector2Array([c, Vector2(c.x + sd, 520.0)])
+		Art.polyline(self, leg, Hz.INK, 8.0)
+		Art.polyline(self, leg, Color("8d99ad"), 4.0)
+	for q in 8:
+		var a := q * TAU / 8.0 + t * 0.5
+		Art.polyline(self, PackedVector2Array([c, c + Vector2(cos(a), sin(a)) * r]), Color(0.75, 0.8, 0.95, 0.4), 4.0)
+	Art.arc(self, c, r, 0.0, TAU, 56, Color(0.11, 0.08, 0.19, 0.8), 8.0)
+	Art.arc(self, c, r, 0.0, TAU, 56, Color("d6483a"), 4.0)
+	for q in 24:
+		var a := q * TAU / 24.0 + t * 0.5
+		var on := (q + int(t * 5.0)) % 3 == 0
+		var p := c + Vector2(cos(a), sin(a)) * r
+		if on:
+			Hz.glow(self, p, 11.0, Color(1, 0.9, 0.4, 0.9))
+		Art.circ(self, p, 3.2, Color("fff3a0") if on else Color("a8803a"))
+
+
+func _geyser_draw(h: Dictionary, P: Dictionary) -> void:
 	var x: float = h["x"]
 	var y: float = h["y"]
 	var w: float = h["w"]
-	Art.ellipse(self, Vector2(x, y - 2.0), w * 0.6, 7.0, Color(0.1, 0.12, 0.18))
-	for s in [-1.0, 1.0]:
-		Art.circ(self, Vector2(x + s * w * 0.6, y - 4.0), 9.0, Color(0.35, 0.32, 0.36))
 	var c := _cyc(h)
 	var wn: float = h["warn"]
+	var r := _geyser_rect(h)
+	Art.ellipse(self, Vector2(x, y - 7.0), w * 0.42, 7.0, Hz.INK)
 	if c < wn:
 		var a := c / wn
-		for i in 6:
-			var by := y - 10.0 - fposmod(t * 80.0 + i * 17.0, 60.0 * a + 10.0)
-			Art.circ(self, Vector2(x + sin(t * 5.0 + i) * w * 0.3, by), 4.0 + 3.0 * a, Color(0.85, 0.95, 1.0, 0.6))
-		_bang(Vector2(x, y - 90.0), 0.4 + 0.6 * _blink(12.0))
-	var r := _geyser_rect(h)
-	if r.size.y > 0.0:
-		Art.rrect(self, Rect2(r.position.x - 6.0, r.position.y, r.size.x + 12.0, r.size.y), 20.0, Color(0.6, 0.85, 1.0, 0.35))
-		Art.rrect(self, r, 18.0, Color(0.7, 0.9, 1.0, 0.8))
-		Art.rrect(self, Rect2(x - w * 0.18, r.position.y + 8.0, w * 0.36, r.size.y - 8.0), 8.0, Color(1, 1, 1, 0.7))
-		for i in 5:
-			var a2 := i * TAU / 5.0 + t * 4.0
-			Art.circ(self, Vector2(x + cos(a2) * w * 0.5, r.position.y + sin(a2) * 8.0), 14.0, Color(1, 1, 1, 0.8))
+		Art.ellipse(self, Vector2(x, y - 7.0), w * 0.34, 5.0, Color(0.4, 0.8, 1.0, 0.4 + 0.5 * a))
+		for i in 8:
+			var k := fposmod(t * (1.4 + i * 0.13) + i * 0.31, 1.0)
+			var bp := Vector2(x + sin(t * 5.0 + i * 2.0) * w * 0.32, y - 10.0 - k * (20.0 + 60.0 * a))
+			Art.circ(self, bp, 3.0 + 4.0 * a * (1.0 - k), Color(0.85, 0.97, 1.0, 0.85 * (1.0 - k)))
+		_bang(Vector2(x, y - 104.0), 0.4 + 0.6 * _blink(12.0))
+	if r.size.y > 1.0:
+		var top := r.position.y
+		var left := PackedVector2Array()
+		var right := PackedVector2Array()
+		var n := maxi(int(r.size.y / 30.0), 1)
+		for i in n + 1:
+			var k := float(i) / n
+			var yy := lerpf(y - 6.0, top, k)
+			var hw := w * (0.38 + 0.12 * k) + sin(yy * 0.07 + t * 22.0) * 4.0
+			left.append(Vector2(x - hw, yy))
+			right.append(Vector2(x + hw, yy))
+		var edge := Color(0.2, 0.55, 0.95, 0.88)
+		var mid := Color(0.86, 0.97, 1.0, 0.96)
+		for i in n:
+			var m0 := Vector2(x, left[i].y)
+			var m1 := Vector2(x, left[i + 1].y)
+			Art.grad_quad(self, PackedVector2Array([left[i], m0, m1, left[i + 1]]), PackedColorArray([edge, mid, mid, edge]))
+			Art.grad_quad(self, PackedVector2Array([m0, right[i], right[i + 1], m1]), PackedColorArray([mid, edge, edge, mid]))
+		Art.polyline(self, left, Hz.INK, 3.0)
+		Art.polyline(self, right, Hz.INK, 3.0)
+		for i in 9:
+			var yy := y - fposmod(i * 61.0 + t * 620.0, maxf(r.size.y, 30.0))
+			var xx := x + sin(i * 2.4) * w * 0.28
+			Art.polyline(self, PackedVector2Array([Vector2(xx, yy), Vector2(xx, minf(yy + 26.0, y))]), Color(1, 1, 1, 0.9), 3.0)
+		for i in 7:
+			var a2 := i * TAU / 7.0 + t * 3.0
+			Hz.ocirc(self, Vector2(x + cos(a2) * w * 0.55, top + sin(a2) * 9.0), 12.0 + 4.0 * sin(t * 9.0 + i), Color("e8f8ff"), 2.0)
+		for i in 10:
+			var k := fposmod(t * 1.9 + i * 0.1, 1.0)
+			var side := -1.0 if i % 2 == 0 else 1.0
+			Art.circ(self, Vector2(x + side * (w * 0.4 + k * 54.0), top - sin(k * PI) * 40.0 + k * 50.0), 4.0 * (1.0 - k * 0.5),
+				Color(0.8, 0.95, 1.0, 1.0 - k))
+	# boca de pedra
+	for sd: float in [-1.0, 1.0]:
+		Hz.opoly(self, PackedVector2Array([Vector2(x + sd * w * 0.86, y), Vector2(x + sd * w * 0.62, y - 12.0),
+			Vector2(x + sd * w * 0.4, y - 9.0), Vector2(x + sd * w * 0.34, y - 2.0), Vector2(x + sd * w * 0.4, y)]),
+			P["rock3"] if sd < 0.0 else P["rock2"], 2.5)
+
+
+# --- canhão
+
+func _tower(cp: Vector2, P: Dictionary) -> void:
+	var body := Rect2(cp.x - 38.0, cp.y + 22.0, 76.0, 740.0 - cp.y)
+	Art.rrect(self, body, 4.0, P["rock2"], Hz.INK, 3.0)
+	Art.fill_rect(self, Rect2(body.position.x + 52.0, body.position.y + 3.0, 21.0, body.size.y), Color(0, 0, 0, 0.22))
+	var row := 0
+	var y := body.position.y + 22.0
+	while y < 730.0:
+		Art.fill_rect(self, Rect2(body.position.x + 3.0, y, 70.0, 2.5), P["rock1"])
+		for q in 2:
+			Art.fill_rect(self, Rect2(body.position.x + (20.0 if row % 2 == 0 else 38.0) + q * 30.0, y - 20.0, 2.5, 20.0), P["rock1"])
+		y += 22.0
+		row += 1
+	Art.rrect(self, Rect2(cp.x - 46.0, cp.y + 17.0, 92.0, 14.0), 3.0, P["rock3"], Hz.INK, 3.0)
+	for q in 4:
+		Art.rrect(self, Rect2(cp.x - 46.0 + q * 25.4, cp.y + 31.0, 15.0, 10.0), 2.0, P["rock3"], Hz.INK, 2.0)
 
 
 func _cannon_draw(h: Dictionary) -> void:
 	var cp: Vector2 = h["pos"]
 	var dir: int = h["dir"]
 	var c := _cyc(h)
-	var P: float = h["period"]
-	var body := Rect2(cp.x - 30.0 if dir > 0 else cp.x - 30.0, cp.y - 15.0, 60.0, 30.0)
-	Art.rrect(self, Rect2(cp.x + (0.0 if dir > 0 else -58.0), cp.y - 13.0, 58.0, 26.0), 8.0, Color("2a2a34"), Color("14141a"), 2.0)
-	Art.rrect(self, body, 14.0, Color("3a3a46"), Color("14141a"), 2.0)
-	var muzzle := cp + Vector2(dir * 58.0, 0.0)
-	Art.rrect(self, Rect2(muzzle.x - 5.0, cp.y - 17.0, 10.0, 34.0), 4.0, Color("1a1a20"))
-	Art.circ(self, cp + Vector2(-dir * 8.0, 14.0), 13.0, Color("5a3d2a"))
-	Art.circ(self, cp + Vector2(-dir * 8.0, 14.0), 4.0, Color("a08060"))
-	if c > P - 0.8:
-		var a := (c - (P - 0.8)) / 0.8
-		Art.circ(self, muzzle, 10.0 + 12.0 * a, Color(1, 0.6, 0.2, 0.25 + 0.4 * a * _blink(20.0)))
+	var per: float = h["period"]
 	var fl: float = h.get("flash", 0.0)
+	var b := cp + Vector2(-dir * fl * 40.0, 0.0)   # recuo
+	var back := b.x - dir * 28.0
+	var front := b.x + dir * 54.0
+	var barrel := PackedVector2Array([Vector2(back, b.y - 18.0), Vector2(front, b.y - 13.0), Vector2(front, b.y + 13.0),
+		Vector2(back, b.y + 18.0)])
+	Hz.ocirc(self, Vector2(back, b.y), 17.0, Color("3a3450"))
+	Art.poly(self, barrel, Color("4c4666"))
+	Art.poly(self, PackedVector2Array([Vector2(back, b.y - 13.0), Vector2(front, b.y - 9.0), Vector2(front, b.y - 4.0),
+		Vector2(back, b.y - 6.0)]), Color("8a86a8"))
+	barrel.append(barrel[0])
+	Art.polyline(self, barrel, Hz.INK, 3.0)
+	Hz.ocirc(self, Vector2(back - dir * 18.0, b.y), 5.0, Color("d9a84a"), 2.0)
+	for q: float in [4.0, 30.0]:
+		Hz.tube(self, Rect2(b.x + dir * q - 4.0, b.y - 18.0, 8.0, 36.0), Color("d9a84a"))
+	Hz.tube(self, Rect2(front - 6.0, b.y - 18.0, 12.0, 36.0), Color("565072"))
+	var wc := cp + Vector2(-dir * 8.0, 14.0)
+	Hz.ocirc(self, wc, 16.0, Color("8a5a36"))
+	Art.circ(self, wc, 11.0, Color("5a3a24"))
+	for q in 3:
+		var a := q * PI / 3.0 + fl * 8.0
+		var u := Vector2(cos(a), sin(a)) * 13.0
+		Art.polyline(self, PackedVector2Array([wc - u, wc + u]), Color("c08a56"), 3.0)
+	Hz.bolt_head(self, wc, 4.0)
+	var muzzle := cp + Vector2(dir * 60.0, 0.0)
+	if c > per - 0.8:   # pavio aceso
+		var a := (c - (per - 0.8)) / 0.8
+		Hz.glow(self, muzzle, 14.0 + 18.0 * a, Color(1, 0.6, 0.2, 0.5 + 0.5 * a * _blink(20.0)))
+		Art.sparkle(self, Vector2(back, b.y - 24.0), 8.0 + 5.0 * _blink(30.0), Color("ffe36a"), t * 9.0)
 	if fl > 0.0:
-		Art.circ(self, muzzle + Vector2(dir * 14.0, 0.0), 30.0 * fl / 0.25, Color(1, 0.85, 0.3, 0.8))
+		var k := fl / 0.25
+		Hz.flame(self, muzzle, Vector2(dir, 0), 22.0 * k, 74.0 * k, t)
+		Art.sparkle(self, muzzle + Vector2(dir * 8.0, 0.0), 40.0 * k, Color(1, 0.95, 0.6), 0.4)
+		for q in 5:
+			Art.circ(self, muzzle + Vector2(dir * (10.0 + q * 9.0), -14.0 + sin(q * 2.2) * 18.0 - (1.0 - k) * 20.0),
+				8.0 + (1.0 - k) * 12.0, Color(0.8, 0.78, 0.82, 0.7 * k))
 
+
+# --- buraco negro
 
 func _vortex(h: Dictionary) -> void:
 	var pos: Vector2 = h["pos"]
@@ -1972,149 +1972,850 @@ func _vortex(h: Dictionary) -> void:
 	elif c < wn + on:
 		k = minf(1.0, 0.35 + (c - wn) / 0.4)
 		k *= minf(1.0, (wn + on - c) / 0.5)
-	if k <= 0.0:
+	if k <= 0.01:
 		return
 	var core: float = h["core"]
-	for i in 5:
-		Art.circ(self, pos, (core + 30.0 + i * 34.0) * k, Color(0.55, 0.25, 0.95, 0.07))
-	for arm in 4:
-		var pts := PackedVector2Array()
-		for q in 24:
-			var rr := (core + q * 9.0) * k
-			var a := arm * TAU / 4.0 - t * 3.0 + q * 0.22
-			pts.append(pos + Vector2(cos(a), sin(a)) * rr)
-		Art.polyline(self, pts, Color(0.75, 0.5, 1.0, 0.5), 4.0, true)
+	Hz.glow(self, pos, (core + 190.0) * k, Color(0.5, 0.2, 0.9, 0.5))
+	var cols := [Color("ff7ad8"), Color("b26aff"), Color("6a8aff"), Color("ffb45e")]
+	for arm in 8:
+		var col: Color = cols[arm % 4]
+		var base := arm * TAU / 8.0 - t * 2.6
+		var p0 := pos
+		var p1 := pos
+		for q in 17:
+			var f := q / 16.0
+			var rr := (core * 0.9 + f * 170.0) * k
+			var a := base + f * 3.2
+			var half := (1.0 - f) * 0.2 + 0.02
+			var q0 := pos + Vector2(cos(a - half), sin(a - half)) * rr
+			var q1 := pos + Vector2(cos(a + half), sin(a + half)) * rr
+			if q > 0:
+				var al0 := (1.0 - (q - 1) / 16.0) * 0.75
+				var al1 := (1.0 - f) * 0.75
+				Art.grad_quad(self, PackedVector2Array([p0, p1, q1, q0]),
+					PackedColorArray([Color(col, al0), Color(col, al0), Color(col, al1), Color(col, al1)]))
+			p0 = q0
+			p1 = q1
 	if c >= wn:
-		for i in 26:
-			var rr2 := fposmod(-t * 160.0 + i * 37.0, 320.0) * k + core
+		for i in 30:
+			var rr2 := fposmod(-t * 170.0 + i * 37.0, 320.0) * k + core
 			var a2 := i * 2.4 + t * (2.0 + 300.0 / rr2)
-			Art.circ(self, pos + Vector2(cos(a2), sin(a2)) * rr2, 2.5, Color(0.9, 0.8, 1.0, 0.8))
-	Art.circ(self, pos, core * k + 6.0, Color(0.85, 0.6, 1.0, 0.7))
-	Art.circ(self, pos, core * k, Color(0.03, 0.0, 0.06))
+			var u := Vector2(cos(a2), sin(a2))
+			Art.polyline(self, PackedVector2Array([pos + u * rr2, pos + u.rotated(-0.16) * (rr2 + 8.0)]), Color(1, 0.9, 1.0, 0.85), 2.0)
+	Art.circ(self, pos, core * k + 12.0, Color(1, 0.6, 0.9, 0.5))
+	Art.circ(self, pos, core * k + 6.0, Color("fff0ff"))
+	Art.circ(self, pos, core * k + 2.0, Color("b26aff"))
+	Art.circ(self, pos, core * k, Color("08020f"))
+	Art.arc(self, pos, core * k * 0.7, t * 5.0, t * 5.0 + 2.2, 12, Color(0.6, 0.3, 0.9, 0.6), 3.0)
 	if c < wn:
 		_bang(pos + Vector2(0, 80), 0.5 + 0.5 * _blink(10.0))
 
 
+# --- teto de caverna, farol
+
+func _cave_ceiling(P: Dictionary) -> void:
+	for layer in 2:
+		var pts := PackedVector2Array()
+		var col: Color = (P["rock2"] as Color).darkened(0.35) if layer == 0 else P["rock1"]
+		var base := 30.0 if layer == 0 else 14.0
+		var x := -20.0
+		var i := 0
+		while x <= 1300.0:
+			var deep := base + 4.0 * sin(i * 1.7)
+			if i % 2 == 1:
+				deep = base + 22.0 + 16.0 * absf(sin(i * 2.3 + layer))
+			pts.append(Vector2(x + layer * 11.0, deep))
+			x += 24.0
+			i += 1
+		for q in pts.size() - 1:
+			Art.grad_quad(self, PackedVector2Array([Vector2(pts[q].x, -20.0), Vector2(pts[q + 1].x, -20.0), pts[q + 1], pts[q]]),
+				PackedColorArray([col.darkened(0.3), col.darkened(0.3), col, col]))
+		Art.polyline(self, pts, Hz.INK, 3.0)
+	for q in 7:   # gotas
+		var k := fposmod(t * 0.4 + q * 0.31, 1.0)
+		Art.circ(self, Vector2(90.0 + q * 183.0, 34.0 + k * k * 260.0), 3.0, Color(0.7, 0.9, 1.0, 0.8 * (1.0 - k)))
+
+
+func _lighthouse(tp: Vector2) -> void:
+	var base := 520.0
+	var top := tp.y + 14.0
+	for i in 4:
+		var y0 := lerpf(base, top, i / 4.0)
+		var y1 := lerpf(base, top, (i + 1) / 4.0)
+		var w0 := lerpf(30.0, 15.0, i / 4.0)
+		var w1 := lerpf(30.0, 15.0, (i + 1) / 4.0)
+		var col := Color("f2ede4") if i % 2 == 0 else Color("d6483a")
+		Art.poly(self, PackedVector2Array([Vector2(tp.x - w0, y0), Vector2(tp.x + w0, y0), Vector2(tp.x + w1, y1),
+			Vector2(tp.x - w1, y1)]), col)
+		Art.poly(self, PackedVector2Array([Vector2(tp.x + w0 * 0.35, y0), Vector2(tp.x + w0, y0), Vector2(tp.x + w1, y1),
+			Vector2(tp.x + w1 * 0.35, y1)]), col.darkened(0.25))
+	Art.polyline(self, PackedVector2Array([Vector2(tp.x - 15.0, top), Vector2(tp.x - 30.0, base), Vector2(tp.x + 30.0, base),
+		Vector2(tp.x + 15.0, top)]), Hz.INK, 3.0)
+	Art.rrect(self, Rect2(tp.x - 8.0, base - 24.0, 16.0, 24.0), 7.0, Color("5a3a24"), Hz.INK, 2.0)
+	Art.rrect(self, Rect2(tp.x - 24.0, top - 4.0, 48.0, 9.0), 3.0, Color("3a3450"), Hz.INK, 2.0)
+	Hz.opoly(self, PackedVector2Array([Vector2(tp.x - 22.0, tp.y - 18.0), Vector2(tp.x, tp.y - 36.0),
+		Vector2(tp.x + 22.0, tp.y - 18.0)]), Color("d6483a"))
+
+
+func _sweeper_draw(h: Dictionary) -> void:
+	var sa := t * float(h["speed"]) + float(h["ph"])
+	var sdir := Vector2(cos(sa), sin(sa))
+	var p: Vector2 = h["pos"]
+	var tip := p + sdir * float(h["len"])
+	Hz.beam(self, p, tip, 20.0, 38.0, Color("ffcf3a"), Color("fffbe0"))
+	for q in 6:
+		var k := fposmod(t * 1.8 + q / 6.0, 1.0)
+		Art.sparkle(self, p.lerp(tip, k) + sdir.orthogonal() * sin(q * 7.0 + t * 9.0) * 14.0, 6.0, Color(1, 1, 0.85, 1.0 - k), t * 3.0)
+	Hz.glow(self, p, 40.0, Color(1, 0.9, 0.4, 0.8))
+	Hz.ocirc(self, p, 16.0, Color("fff3a0"))
+	Art.circ(self, p, 8.0, Color.WHITE)
+
+
+# --- teia, aranha
+
+func _web_draw(h: Dictionary) -> void:
+	var x0: float = h["x0"]
+	var x1: float = h["x1"]
+	var y0: float = h["y0"]
+	var y1: float = h["y1"]
+	var c := Vector2((x0 + x1) / 2.0, (y0 + y1) / 2.0 + 4.0)
+	var hw := (x1 - x0) / 2.0
+	var hh := (y1 - y0) / 2.0
+	var ends: Array = []
+	for a in [-PI, -2.45, -1.85, -1.25, -0.65, 0.0, 0.65, 1.3, 1.9, 2.5]:
+		ends.append(Vector2(clampf(cos(a) * hw * 1.45, -hw, hw), clampf(sin(a) * hh * 1.45, -hh - 6.0, hh)))
+	Hz.glow(self, c, hw * 0.9, Color(0.8, 0.85, 1.0, 0.18))
+	for e in ends:
+		Art.polyline(self, PackedVector2Array([c, c + e]), Color(0.93, 0.95, 1.0, 0.85), 2.0)
+	for ring: float in [0.22, 0.42, 0.64, 0.88]:
+		for i in ends.size():
+			var a: Vector2 = c + (ends[i] as Vector2) * ring
+			var b: Vector2 = c + (ends[(i + 1) % ends.size()] as Vector2) * ring
+			var m := a.lerp(b, 0.5).lerp(c, 0.14)   # fio que cede
+			Art.polyline(self, PackedVector2Array([a, a.lerp(m, 0.6), m, b.lerp(m, 0.6), b]), Color(0.93, 0.95, 1.0, 0.7), 1.5)
+	for i in 6:   # orvalho
+		var p: Vector2 = c + (ends[(i * 3) % ends.size()] as Vector2) * (0.42 if i % 2 == 0 else 0.88)
+		Art.circ(self, p, 2.6, Color(0.75, 0.92, 1.0, 0.9))
+		Art.sparkle(self, p, 6.0 * maxf(sin(t * 2.0 + i * 1.7), 0.0), Color.WHITE)
+
+
+func _spider_draw(h: Dictionary) -> void:
+	var sp := _spider_pos(h)
+	var r: float = h["r"]
+	Art.polyline(self, PackedVector2Array([Vector2(sp.x, -20.0), Vector2(sp.x + sin(t * 2.0 + sp.x) * 3.0, sp.y * 0.5),
+		sp + Vector2(0, -r)]), Color(0.93, 0.95, 1.0, 0.8), 2.0)
+	var body := Color("4a2a66")
+	for k in 4:
+		for sd: float in [-1.0, 1.0]:
+			var wig := sin(t * 9.0 + k * 1.7 + sd) * 3.0
+			var root := sp + Vector2(sd * r * 0.5, -r * 0.35 + k * 4.0)
+			var knee := sp + Vector2(sd * r * (1.35 + 0.1 * k), -r * 1.25 + k * 11.0 + wig)
+			var foot := sp + Vector2(sd * r * (1.9 - 0.12 * k), -r * 0.35 + k * 13.0 + wig * 0.5)
+			var leg := PackedVector2Array([root, knee, foot])
+			Art.polyline(self, leg, Hz.INK, 7.0)
+			Art.polyline(self, leg, body, 3.5)
+			Art.circ(self, knee, 3.5, body.lightened(0.15))
+	Hz.ball(self, sp + Vector2(0.0, -r * 0.2), r, body)
+	var m := sp + Vector2(0, -r * 0.45)
+	Art.poly(self, PackedVector2Array([m + Vector2(-6, -7), m + Vector2(6, -7), m]), Color("e8384a"))
+	Art.poly(self, PackedVector2Array([m + Vector2(-6, 7), m + Vector2(6, 7), m]), Color("e8384a"))
+	var head := sp + Vector2(0.0, r * 0.72)
+	Hz.ball(self, head, r * 0.6, body.lightened(0.08), 2.5)
+	for sd: float in [-1.0, 1.0]:
+		Hz.ocirc(self, head + Vector2(sd * 4.8, -1.0), 3.6, Color("ff3a4a"), 1.5)
+		Art.circ(self, head + Vector2(sd * 4.8 - 1.0, -2.2), 1.3, Color.WHITE)
+		Art.circ(self, head + Vector2(sd * 9.0, -6.0), 1.8, Color("ff8a8a"))
+		Hz.opoly(self, PackedVector2Array([head + Vector2(sd * 2.0, r * 0.4), head + Vector2(sd * 7.0, r * 0.42),
+			head + Vector2(sd * 2.5, r * 0.82)]), Color("f6f2e8"), 1.5)
+
+
+# --- paredes, portal, mola
+
+func _walls_draw(h: Dictionary, P: Dictionary) -> void:
+	var wd := _wall_depth(h)
+	var dep: float = wd[0]
+	if int(wd[1]) == 1:
+		dep = 6.0 + 4.0 * sin(t * 60.0)
+	var lin := float(h["lx"]) + dep
+	var rin := float(h["rx"]) - dep
+	for side: float in [1.0, -1.0]:
+		var edge: float = lin if side > 0.0 else rin
+		var outer: float = -60.0 if side > 0.0 else 1340.0
+		Art.rrect(self, Rect2(minf(edge, outer), 40.0, absf(edge - outer), 720.0), 0.0, P["metal1"], Hz.INK, 3.0)
+		var shade := Color(0, 0, 0, 0.0)
+		var lite := Color(1, 1, 1, 0.22)
+		Hz.hgrad(self, Rect2(minf(edge, edge - side * 60.0), 44.0, 60.0, 716.0),
+			shade if side > 0.0 else lite, lite if side > 0.0 else shade)
+		var y := 52.0
+		while y < 730.0:
+			var px := edge - side * 150.0
+			var plate := Rect2(minf(px, px + side * 90.0), y, 90.0, 92.0)
+			Art.rrect(self, plate, 6.0, Color(0, 0, 0, 0.12), Color(0.11, 0.08, 0.19, 0.55), 2.0)
+			for bx: float in [10.0, 80.0]:
+				Hz.bolt_head(self, plate.position + Vector2(bx, 10.0), 2.5)
+				Hz.bolt_head(self, plate.position + Vector2(bx, 82.0), 2.5)
+			y += 104.0
+		var sy := 62.0
+		while sy < 730.0:
+			Hz.spike(self, Vector2(edge, sy + 17.0), Vector2(edge + side * 28.0, sy + 17.0), 16.0)
+			sy += 36.0
+		Art.rrect(self, Rect2(minf(edge, edge - side * 12.0), 40.0, 12.0, 720.0), 0.0, P["metal2"], Hz.INK, 2.0)
+		Hz.stripes(self, Rect2(minf(edge - side * 40.0, edge - side * 12.0), 40.0, 28.0, 16.0))
+	if int(wd[1]) == 1:
+		_bang(Vector2(lin + 76.0, 300.0), 0.5 + 0.5 * _blink(12.0))
+		_bang(Vector2(rin - 76.0, 300.0), 0.5 + 0.5 * _blink(12.0))
+
+
+func _portal_draw(p: Vector2, col: Color, r: float, spin: float) -> void:
+	var rx := 25.0
+	var ry := r + 4.0
+	for q in 3:
+		Art.ellipse(self, p, rx + 20.0 - q * 6.0, ry + 20.0 - q * 6.0, Color(col, 0.13))
+	Art.ellipse(self, p, rx + 6.0, ry + 6.0, Hz.INK)
+	Art.ellipse(self, p, rx + 3.0, ry + 3.0, col.lightened(0.35))
+	Art.ellipse(self, p, rx - 2.0, ry - 3.0, col)
+	Art.ellipse(self, p, rx - 7.0, ry - 10.0, col.darkened(0.6))
+	for arm in 3:
+		var pts := PackedVector2Array()
+		for q in 12:
+			var f := q / 11.0
+			var a := arm * TAU / 3.0 + t * 5.0 * spin + f * 3.4 * spin
+			pts.append(p + Vector2(cos(a) * (rx - 5.0), sin(a) * (ry - 7.0)) * (1.0 - f * 0.9))
+		Art.polyline(self, pts, Color(col.lightened(0.55), 0.9), 3.0)
+	Art.ellipse(self, p, 6.0, 12.0, Color(1, 1, 1, 0.9))
+	for i in 9:
+		var k := fposmod(t * 0.9 + i / 9.0, 1.0)
+		var a := i * 2.4 + t * 2.0 * spin
+		Art.sparkle(self, p + Vector2(cos(a) * (rx + 24.0), sin(a) * (ry + 22.0)) * (1.0 - k * 0.55), 5.0 * sin(k * PI),
+			col.lightened(0.6), a)
+
+
+func _spring_draw(h: Dictionary) -> void:
+	var x: float = h["x"]
+	var y: float = h["y"]
+	var w: float = h["w"]
+	var an: float = float(h.get("anim", 0.0)) / 0.3
+	var coil := 22.0 * (1.0 - 0.6 * an) + sin(an * 22.0) * 5.0 * an
+	Art.rrect(self, Rect2(x - w / 2.0 - 2.0, y - 8.0, w + 4.0, 10.0), 3.0, Color("6a7488"), Hz.INK, 2.0)
+	for q in 4:
+		var yy := y - 8.0 - coil * (q + 0.5) / 4.0
+		var ring := PackedVector2Array()
+		for i in 17:
+			var a := i * TAU / 16.0
+			ring.append(Vector2(x + cos(a) * w * 0.32, yy + sin(a) * 4.5 + cos(a) * 1.5))
+		Art.polyline(self, ring, Hz.INK, 7.0)
+		Art.polyline(self, ring, Color("e4ebf5"), 3.5)
+	var cap := Rect2(x - w / 2.0 - 5.0, y - 18.0 - coil, w + 10.0, 12.0)
+	Art.rrect(self, cap, 6.0, Color("e8453a"), Hz.INK, 3.0)
+	Art.rrect(self, Rect2(cap.position + Vector2(6, 3), Vector2(cap.size.x - 12.0, 3.0)), 1.5, Color(1, 0.75, 0.7, 0.95))
+	var up := Vector2(x, cap.position.y - 12.0 - 4.0 * _blink(6.0))
+	var chev := PackedVector2Array([up + Vector2(-10, 7), up, up + Vector2(10, 7)])
+	Art.polyline(self, chev, Hz.INK, 7.0)
+	Art.polyline(self, chev, YELLOW, 3.5)
+
+
+# --- líquidos: água, ácido, lava
+
+func _tide_draw(h: Dictionary) -> void:
+	var lv := _tide(h)
+	Hz.liquid(self, -20.0, 1300.0, lv, t, Color(0.35, 0.82, 0.98, 0.55), Color(0.05, 0.18, 0.5, 0.88),
+		Color(0.93, 0.99, 1.0, 0.95), Color(0.7, 0.93, 1.0, 0.8))
+	for i in 7:   # raios de luz na água
+		var rx := fposmod(i * 197.0 + sin(t * 0.5 + i) * 40.0, 1280.0)
+		Art.grad_quad(self, PackedVector2Array([Vector2(rx, lv + 8.0), Vector2(rx + 24.0, lv + 8.0), Vector2(rx - 26.0, lv + 190.0),
+			Vector2(rx - 76.0, lv + 190.0)]),
+			PackedColorArray([Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0), Color(1, 1, 1, 0)]))
+	var dir := 1.0 if _cnum(h) % 2 == 0 else -1.0
+	for i in 8:   # peixinhos levados pela correnteza
+		var f := Vector2(fposmod(i * 173.0 + t * 80.0 * dir, 1360.0) - 40.0,
+			lv + 36.0 + fposmod(i * 47.0, 110.0) + sin(t * 3.0 + i) * 6.0)
+		var col := Color("ffb45e") if i % 2 == 0 else Color("ff7a9a")
+		var tail := sin(t * 12.0 + i) * 4.0
+		Hz.opoly(self, PackedVector2Array([f + Vector2(-dir * 9.0, 0), f + Vector2(-dir * 20.0, -8.0 + tail),
+			f + Vector2(-dir * 20.0, 8.0 + tail)]), col, 2.0)
+		Hz.opoly(self, PackedVector2Array([f + Vector2(-dir * 12.0, 0), f + Vector2(-dir * 4.0, -8.0), f + Vector2(dir * 8.0, -6.0),
+			f + Vector2(dir * 14.0, 0), f + Vector2(dir * 8.0, 6.0), f + Vector2(-dir * 4.0, 8.0)]), col, 2.0)
+		Art.circ(self, f + Vector2(dir * 7.0, -2.0), 2.5, Color.WHITE)
+		Art.circ(self, f + Vector2(dir * 8.0, -2.0), 1.4, Hz.INK)
+
+
+## Mar de lava com crostas boiando e fagulhas.
+func _molten(x0: float, x1: float, lv: float) -> void:
+	Hz.vgrad(self, Rect2(x0, lv - 90.0, x1 - x0, 90.0), Color(1, 0.45, 0.1, 0.0), Color(1, 0.45, 0.1, 0.38))
+	Hz.liquid(self, x0, x1, lv, t * 0.6, Color("ff7a1e"), Color("7a1008"), Color("ffe36a"), Color("ffb347"), 6.0)
+	for i in 11:
+		var cx := fposmod(i * 127.0 + t * (8.0 + i % 3 * 5.0), x1 - x0) + x0
+		var cy := lv + 22.0 + fposmod(i * 37.0, 70.0) + sin(t * 1.7 + i) * 3.0
+		var cw := 20.0 + fposmod(i * 11.0, 22.0)
+		var pts := PackedVector2Array([Vector2(cx - cw, cy), Vector2(cx - cw * 0.5, cy - 7.0), Vector2(cx + cw * 0.4, cy - 9.0),
+			Vector2(cx + cw, cy - 1.0), Vector2(cx + cw * 0.45, cy + 8.0), Vector2(cx - cw * 0.45, cy + 7.0)])
+		Art.poly(self, pts, Color("5a1c14"))
+		pts.append(pts[0])
+		Art.polyline(self, pts, Color("ffb347"), 2.5)
+		Art.polyline(self, PackedVector2Array([Vector2(cx - cw * 0.4, cy), Vector2(cx, cy - 2.0), Vector2(cx + cw * 0.3, cy + 2.0)]),
+			Color("ff6a1e"), 2.0)
+	for i in 18:
+		var k := fposmod(t * (0.35 + fposmod(i * 0.13, 0.4)) + i * 0.27, 1.0)
+		var p := Vector2(fposmod(i * 89.0, x1 - x0) + x0 + sin(t * 2.0 + i) * 14.0, lv - k * 120.0)
+		Art.sparkle(self, p, 5.0 * (1.0 - k) + 1.5, Color(1, 0.8 - k * 0.4, 0.2, 1.0 - k), t * 3.0 + i)
+
+
+func _lava_draw(h: Dictionary) -> void:
+	var info := _lava(h)
+	var lv: float = info[0]
+	_molten(-20.0, 1300.0, lv)
+	for i in 9:   # labaredas na superfície
+		var fx := 70.0 + i * 145.0 + sin(i * 4.0) * 30.0
+		var k := maxf(sin(t * 1.9 + i * 2.1), 0.0)
+		if k > 0.05:
+			Hz.flame(self, Vector2(fx, lv + 6.0), Vector2.UP, 11.0 * k + 3.0, 34.0 * k, t + i)
+	if info[1]:
+		var a := _blink(10.0)
+		for i in 14:
+			Hz.flame(self, Vector2(fposmod(i * 97.0, 1280.0), lv + 4.0), Vector2.UP, 9.0, 22.0 + 20.0 * a, t * 1.3 + i, 0.85)
+		for bx: float in [200.0, 640.0, 1080.0]:
+			_bang(Vector2(bx, minf(lv - 60.0, 560.0)), 0.5 + 0.5 * a)
+
+
+func _acid_draw(h: Dictionary) -> void:
+	var y: float = h["y"]
+	var x0: float = h["x0"]
+	var x1: float = h["x1"]
+	Hz.vgrad(self, Rect2(x0, y - 70.0, x1 - x0, 70.0), Color(0.6, 1, 0.2, 0.0), Color(0.6, 1, 0.2, 0.32))
+	Hz.liquid(self, x0, x1, y, t * 0.8, Color("a8f53a"), Color("14501e"), Color("e8ff9a"), Color("d8ff6a"), 4.0)
+	for ex in [x0, x1]:
+		Art.polyline(self, PackedVector2Array([Vector2(ex, y - 4.0), Vector2(ex, 760.0)]), Hz.INK, 4.0)
+	var sk := Vector2((x0 + x1) / 2.0, y + 46.0 + sin(t * 2.0) * 4.0)   # caveira boiando
+	Hz.ocirc(self, sk, 15.0, Color("e8f0d8"), 2.5)
+	Art.rrect(self, Rect2(sk.x - 8.0, sk.y + 9.0, 16.0, 11.0), 4.0, Color("e8f0d8"), Hz.INK, 2.0)
+	for sd: float in [-1.0, 1.0]:
+		Art.circ(self, sk + Vector2(sd * 6.0, 0.0), 4.2, Hz.INK)
+	Art.poly(self, PackedVector2Array([sk + Vector2(-2.5, 8), sk + Vector2(0, 4), sk + Vector2(2.5, 8)]), Hz.INK)
+	for i in 8:   # vapores
+		var k := fposmod(t * 0.45 + i / 8.0, 1.0)
+		Art.circ(self, Vector2(fposmod(i * 71.0, x1 - x0 - 20.0) + x0 + 10.0 + sin(t * 2.0 + i) * 8.0, y - k * 90.0),
+			4.0 + k * 11.0, Color(0.75, 1.0, 0.35, 0.4 * (1.0 - k)))
+
+
+# --- tornado, bumper, gelo, chão que some
+
+func _tornado_draw(h: Dictionary) -> void:
+	var tw := _tornado(h)
+	var x: float = tw[0]
+	var y: float = h["y"]
+	var st: int = tw[1]
+	if st == 0:
+		return
+	if st == 1:
+		_bang(Vector2(x, y - 76.0), 0.5 + 0.5 * _blink(10.0))
+		for i in 3:
+			var a0 := t * 9.0 + i * 2.1
+			Art.arc(self, Vector2(x, y - 8.0 - i * 9.0), 18.0 + i * 8.0, a0, a0 + 3.6, 14, Color(0.9, 0.92, 1.0, 0.8), 3.0)
+		for i in 10:
+			Art.circ(self, Vector2(x + sin(t * 9.0 + i * 1.7) * (10.0 + i * 3.0), y - 4.0 - fposmod(t * 70.0 + i * 11.0, 44.0)),
+				3.5, Color(0.8, 0.7, 0.55, 0.85))
+		return
+	var n := 17
+	var cx: Array = []
+	var cw: Array = []
+	for i in n + 1:
+		cx.append(x + sin(t * 4.0 - i * 0.55) * (3.0 + i * 2.2))
+		cw.append(14.0 + i * 5.6)
+	var edge := Color(0.36, 0.4, 0.54, 0.7)
+	var mid := Color(0.74, 0.78, 0.9, 0.62)
+	for i in n:
+		var y0 := y - i * 35.0
+		var y1 := y0 - 35.0
+		var m0 := Vector2(cx[i], y0)
+		var m1 := Vector2(cx[i + 1], y1)
+		Art.grad_quad(self, PackedVector2Array([Vector2(cx[i] - cw[i], y0), m0, m1, Vector2(cx[i + 1] - cw[i + 1], y1)]),
+			PackedColorArray([edge, mid, mid, edge]))
+		Art.grad_quad(self, PackedVector2Array([m0, Vector2(cx[i] + cw[i], y0), Vector2(cx[i + 1] + cw[i + 1], y1), m1]),
+			PackedColorArray([mid, edge, edge, mid]))
+	for i in n:   # anéis girando
+		var c := Vector2(cx[i], y - i * 35.0 - 12.0)
+		var rx: float = float(cw[i]) + 4.0
+		var a0 := fposmod(t * 11.0 + i * 1.4, TAU)
+		var pts := PackedVector2Array()
+		for q in 13:
+			var a := a0 + q * 0.28
+			pts.append(c + Vector2(cos(a) * rx, sin(a) * 11.0))
+		Art.polyline(self, pts, Color(0.2, 0.2, 0.34, 0.75), 5.0)
+		Art.polyline(self, pts, Color(0.96, 0.97, 1.0, 0.9), 2.5)
+	for i in 14:   # destroços
+		var yy := y - fposmod(i * 41.0 + t * 130.0, 560.0)
+		var rad := 24.0 + (y - yy) * 0.15
+		var a := t * 6.0 + i * 1.9
+		var p := Vector2(x + cos(a) * rad, yy + sin(a) * 9.0)
+		if i % 3 == 0:
+			Hz.boulder(self, p, 7.0, a, Color("8a6a4a"))
+		else:
+			var u := Vector2(cos(a * 2.0), sin(a * 2.0))
+			Hz.opoly(self, PackedVector2Array([p + u * 9.0, p + u.orthogonal() * 4.0, p - u * 9.0, p - u.orthogonal() * 4.0]),
+				Color("7ac05a") if i % 2 == 0 else Color("d8a04a"), 1.5)
+	Art.ellipse(self, Vector2(x, y - 2.0), 54.0, 9.0, Color(0.85, 0.8, 0.7, 0.55))
+
+
+func _bumper_draw(h: Dictionary) -> void:
+	var p := _bumper_pos(h)
+	var r: float = h["r"]
+	var fl: float = float(h.get("flash", 0.0)) / 0.25
+	var rr := r * (1.0 + 0.1 * fl)
+	Hz.glow(self, p, rr + 22.0 + 18.0 * fl, Color(1, 0.3, 0.75, 0.55 + 0.45 * fl))
+	Hz.ball(self, p, rr, Color("c4cede"))
+	for k in 10:
+		var a := k * TAU / 10.0
+		var on := (k + int(t * 8.0)) % 2 == 0 or fl > 0.0
+		Art.circ(self, p + Vector2(cos(a), sin(a)) * rr * 0.84, 3.2, Color("fff3a0") if on else Color("7a6a3a"))
+	Hz.ball(self, p, rr * 0.68, Color("ff3f9e").lerp(Color.WHITE, fl * 0.6), 2.5)
+	var star := PackedVector2Array()
+	for k in 10:
+		var a := -PI / 2.0 + k * PI / 5.0 + sin(t * 3.0) * 0.2
+		star.append(p + Vector2(cos(a), sin(a)) * rr * (0.46 if k % 2 == 0 else 0.2))
+	Hz.opoly(self, star, Color("ffe36a"), 2.0)
+	if fl > 0.0:
+		Art.arc(self, p, rr + 8.0 + (1.0 - fl) * 26.0, 0.0, TAU, 28, Color(1, 0.9, 1.0, fl), 4.0)
+
+
+func _ice_draw() -> void:
+	for g in Art.grounds:
+		var gr: Rect2 = g
+		var x := gr.position.x
+		var w := gr.size.x
+		var y := gr.position.y
+		Art.rrect(self, Rect2(x - 5.0, y - 7.0, w + 10.0, 20.0), 8.0, Color("a8e4fa"), Hz.INK, 2.0)
+		Art.rrect(self, Rect2(x + 2.0, y - 4.0, w - 4.0, 6.0), 3.0, Color("eefcff"))
+		var sx := x + 30.0
+		while sx < x + w - 30.0:
+			Art.poly(self, PackedVector2Array([Vector2(sx, y + 12.0), Vector2(sx + 10.0, y - 5.0), Vector2(sx + 22.0, y - 5.0),
+				Vector2(sx + 12.0, y + 12.0)]), Color(1, 1, 1, 0.5))
+			sx += 96.0
+		var ix := x + 6.0
+		var i := 0
+		while ix < x + w - 12.0:
+			var ln := 5.0 + fposmod(i * 13.0, 9.0)
+			Art.rrect(self, Rect2(ix + 2.0, y + 9.0, 7.0, ln + 4.0), 3.5, Color("cdf2ff"))
+			ix += 23.0
+			i += 1
+		for q in 6:
+			Art.sparkle(self, Vector2(x + fposmod(q * 97.0 + t * 12.0, w), y - 3.0), 4.0 + 5.0 * maxf(sin(t * 3.0 + q * 1.3), 0.0),
+				Color.WHITE, 0.0)
+
+
+func _vanish_draw(h: Dictionary) -> void:
+	var c := _cyc(h)
+	var warn := c < float(h["warn"])
+	var off: bool = not warn and c < float(h["warn"]) + float(h["off"])
+	var cur: Array = h.get("cur", [])
+	for vi in cur:
+		var r: Rect2 = gr_all[vi]
+		if warn:
+			var a := 0.35 + 0.65 * _blink(20.0)
+			Art.rrect(self, Rect2(r.position.x + 1.0, r.position.y - 4.0, r.size.x - 2.0, r.size.y + 4.0), 6.0,
+				Color(1, 0.2, 0.15, 0.4 * a), Color(1, 0.55, 0.2, a), 3.0)
+			var m := r.position + Vector2(r.size.x * 0.5, 0.0)
+			for br in [[Vector2(-34, 16), Vector2(-12, 8), Vector2(-20, 34)], [Vector2(36, 12), Vector2(10, 18), Vector2(22, 38)],
+					[Vector2(4, 30), Vector2(-4, 14), Vector2(0, 0)]]:
+				var pts := PackedVector2Array([m + br[0], m + br[1], m + br[2]])
+				Art.polyline(self, pts, Hz.INK, 5.0)
+				Art.polyline(self, pts, Color(1, 0.8, 0.3, a), 2.0)
+		elif off:
+			var x := r.position.x + 6.0
+			while x < r.end.x - 14.0:
+				for yy in [r.position.y + 2.0, r.end.y - 4.0]:
+					Art.fill_rect(self, Rect2(x, yy, 9.0, 2.5), Color(1, 1, 1, 0.4))
+				x += 17.0
+			for q in 5:
+				var k := fposmod(t * 1.1 + q * 0.2, 1.0)
+				Hz.boulder(self, Vector2(r.position.x + 14.0 + q * (r.size.x - 28.0) / 4.0, r.end.y + k * 130.0), 8.0 * (1.0 - k) + 2.0,
+					q + t * 3.0, Color("8a8aa8"))
+
+
+# --- planeta, ventilador, onda
+
+func _planet_draw(h: Dictionary) -> void:
+	var p := _orbiter_pos(h)
+	var r: float = h["r"]
+	if float(h["orbit"]) <= 0.0:   # sol
+		Hz.glow(self, p, r + 48.0 + 4.0 * sin(t * 3.0), Color(1, 0.7, 0.15, 0.75))
+		for q in 14:
+			var a := q * TAU / 14.0 + t * 0.5
+			var ln := r + 10.0 + 8.0 * absf(sin(t * 4.0 + q * 1.9))
+			var u := Vector2(cos(a), sin(a))
+			Art.poly(self, PackedVector2Array([p + u.rotated(0.2) * r, p + u * ln, p + u.rotated(-0.2) * r]), Color("ff9a2a"))
+		Hz.ocirc(self, p, r, Color("ffb52a"), 2.0)
+		Art.circ(self, p + Vector2(-2, -2), r * 0.82, Color("ffd84a"))
+		Art.circ(self, p + Vector2(-r * 0.2, -r * 0.22), r * 0.48, Color("fff3a0"))
+		for q in 3:
+			var a := t * 0.7 + q * 2.1
+			Art.circ(self, p + Vector2(cos(a), sin(a * 1.3)) * r * 0.5, r * 0.14, Color("ff8a1f"))
+		return
+	var col := Color(String(h.get("col", "7fb8d8")))
+	var ringed := r >= 19.0
+	var ring := PackedVector2Array()
+	if ringed:
+		for q in 33:
+			var a := q * TAU / 32.0
+			ring.append(p + Vector2(cos(a) * r * 1.85, sin(a) * r * 0.55).rotated(-0.35))
+		Art.polyline(self, ring, Hz.INK, 7.0)
+		Art.polyline(self, ring, Color("f0d8a8"), 3.5)
+	Hz.glow(self, p, r + 14.0, Color(col, 0.55))
+	Hz.ball(self, p, r, col, 2.5)
+	for q: float in [-0.35, 0.18, 0.55]:
+		var yy: float = q * r
+		var half := sqrt(maxf(r * r - yy * yy, 1.0)) * 0.92
+		Art.polyline(self, PackedVector2Array([p + Vector2(-half, yy - 2.0), p + Vector2(-half * 0.3, yy + 1.5),
+			p + Vector2(half * 0.35, yy - 1.0), p + Vector2(half, yy + 2.0)]), Color(col.darkened(0.3), 0.8), maxf(r * 0.14, 2.0))
+	Art.circ(self, p + Vector2(-r * 0.36, -r * 0.42), r * 0.18, Color(1, 1, 1, 0.8))
+	if ringed:
+		var front := ring.slice(0, 17)
+		Art.polyline(self, front, Hz.INK, 7.0)
+		Art.polyline(self, front, Color("f0d8a8"), 3.5)
+
+
+func _fan_draw(h: Dictionary, P: Dictionary) -> void:
+	var x: float = h["x"]
+	var w: float = h["w"]
+	var y: float = h["y"]
+	var hh: float = h["h"]
+	var faint := Color(0.7, 0.9, 1.0, 0.0)
+	for side: float in [-1.0, 1.0]:
+		Art.grad_quad(self, PackedVector2Array([Vector2(x, y - hh), Vector2(x + side * w * 0.5, y - hh),
+			Vector2(x + side * w * 0.5, y), Vector2(x, y)]),
+			PackedColorArray([faint, faint, Color(0.7, 0.9, 1.0, 0.16), Color(0.7, 0.9, 1.0, 0.34)]))
+	for i in 6:   # fitas de ar em espiral
+		var base := fposmod(i * hh / 6.0 + t * 260.0, hh)
+		var pts := PackedVector2Array()
+		for q in 8:
+			var yy := minf(base + q * 9.0, hh)
+			pts.append(Vector2(x + sin(yy * 0.045 + i * 2.1 + t * 2.0) * w * 0.36, y - yy))
+		Art.polyline(self, pts, Color(1, 1, 1, 0.85 * (1.0 - base / hh)), 3.5)
+	var arrow := fposmod(t * 150.0, 120.0)
+	for q in 3:
+		var yy := y - 70.0 - q * 120.0 - arrow
+		var al := clampf((yy - (y - hh)) / 90.0, 0.0, 1.0) * 0.6
+		Art.polyline(self, PackedVector2Array([Vector2(x - 14, yy + 10), Vector2(x, yy - 2), Vector2(x + 14, yy + 10)]),
+			Color(1, 1, 1, al), 4.0)
+	var box := Rect2(x - w / 2.0 - 8.0, y - 20.0, w + 16.0, 24.0)
+	Art.rrect(self, box, 6.0, P["metal2"], Hz.INK, 3.0)
+	Art.rrect(self, Rect2(box.position + Vector2(8, 3), Vector2(box.size.x - 16.0, 14.0)), 5.0, Color("171226"))
+	var c := Vector2(x, y - 10.0)
+	for q in 4:
+		var a := t * 15.0 + q * PI / 2.0
+		var tipx := cos(a) * w * 0.44
+		Art.poly(self, PackedVector2Array([c, c + Vector2(tipx, sin(a) * 6.0 - 3.0), c + Vector2(tipx * 0.8, sin(a) * 6.0 + 3.0)]),
+			Color("b8c2d2"))
+	Hz.ocirc(self, c, 4.0, YELLOW, 2.0)
+	for q in 5:
+		var bx := box.position.x + 18.0 + q * (box.size.x - 36.0) / 4.0
+		Art.fill_rect(self, Rect2(bx - 1.5, box.position.y + 3.0, 3.0, 14.0), P["metal1"])
+	Art.rrect(self, Rect2(box.position.x, box.position.y - 3.0, box.size.x, 6.0), 3.0, P["metal3"], Hz.INK, 2.0)
+
+
+func _wave_draw(h: Dictionary) -> void:
+	var bw := _bigwave(h)
+	var dir: int = bw["dir"]
+	var y: float = h["y"]
+	var hh: float = h["h"]
+	if int(bw["s"]) == 1:
+		var ex := 190.0 if dir > 0 else 1090.0
+		_bang(Vector2(ex, y - hh - 30.0), 0.5 + 0.5 * _blink(10.0))
+		_chevron(Vector2(ex + dir * 50.0, y - hh - 30.0), float(dir), Color(0.6, 0.85, 1.0, 0.8))
+		for i in 14:
+			var sx := ex + dir * fposmod(i * 37.0 + t * 200.0, 130.0)
+			Hz.ocirc(self, Vector2(sx, y - 8.0 - fposmod(i * 29.0 + t * 90.0, 54.0)), 3.0 + float(i % 3), Color("cdf2ff"), 1.5)
+		return
+	if int(bw["s"]) != 2:
+		return
+	var r: Rect2 = bw["r"]
+	var back := r.position.x if dir > 0 else r.end.x
+	var d := float(dir)
+	var k := hh / 150.0
+	# contorno da onda, de trás (x=0) para a frente (x=280), com a crista enrolando
+	var shape := [Vector2(-30, 0), Vector2(40, -42), Vector2(100, -88), Vector2(160, -134), Vector2(210, -154),
+		Vector2(256, -146), Vector2(290, -118), Vector2(296, -88), Vector2(270, -104), Vector2(244, -102), Vector2(228, -80),
+		Vector2(236, -48), Vector2(262, -20), Vector2(290, 0)]
+	var pts := PackedVector2Array()
+	for q in shape:
+		var s: Vector2 = q
+		var wob := sin(t * 9.0 + s.x * 0.05) * 3.0 if s.y < 0.0 else 0.0
+		pts.append(Vector2(back + d * s.x, y + s.y * k + wob))
+	Art.poly(self, pts, Color("1f6fd0"))
+	var inner := PackedVector2Array()
+	for q in [Vector2(10, 0), Vector2(90, -56), Vector2(166, -108), Vector2(220, -124), Vector2(216, -88), Vector2(212, -50),
+			Vector2(240, 0)]:
+		var s: Vector2 = q
+		inner.append(Vector2(back + d * s.x, y + s.y * k))
+	Art.poly(self, inner, Color("3f9ae8"))
+	for i in 4:   # linhas de correnteza
+		var line := PackedVector2Array()
+		for q in 7:
+			var f := q / 6.0
+			line.append(Vector2(back + d * (40.0 + i * 34.0 + f * 150.0),
+				y - (14.0 + i * 2.0 + sin(f * PI * 0.5) * (90.0 - i * 20.0)) * k))
+		Art.polyline(self, line, Color(0.72, 0.92, 1.0, 0.65), 3.0)
+	var outline := pts.duplicate()
+	outline.append(pts[0])
+	Art.polyline(self, outline, Hz.INK, 4.0)
+	Art.polyline(self, pts.slice(2, 8), Color("eefcff"), 7.0)
+	for i in range(2, 8):
+		Hz.ocirc(self, pts[i] + Vector2(sin(t * 12.0 + i) * 4.0, cos(t * 10.0 + i) * 3.0), 8.0 + float(i % 3) * 3.0, Color("f4fdff"), 2.0)
+	for i in 12:
+		var f := fposmod(t * 1.6 + i / 12.0, 1.0)
+		Art.circ(self, pts[6] + Vector2(d * (f * 70.0 + sin(i * 3.0) * 10.0), -40.0 * sin(f * PI) + f * 90.0 + sin(i * 5.0) * 20.0),
+			4.5 * (1.0 - f * 0.6), Color(0.88, 0.97, 1.0, 1.0 - f))
+
+
+# --- avisos
+
+func _chevron(p: Vector2, dir: float, col: Color) -> void:
+	var pts := PackedVector2Array([p + Vector2(-dir * 14.0, -20.0), p + Vector2(dir * 10.0, 0.0), p + Vector2(-dir * 14.0, 20.0),
+		p + Vector2(-dir * 2.0, 20.0), p + Vector2(dir * 22.0, 0.0), p + Vector2(-dir * 2.0, -20.0)])
+	Hz.opoly(self, pts, col, 3.0)
+
+
+# --- objetos soltos
+
 func _obj_draw(o: Dictionary, P: Dictionary) -> void:
 	match String(o["kind"]):
 		"mine":
-			var mp: Vector2 = o["p"]
-			var a := 0.5 if float(o["arm"]) > 0.0 else 1.0
-			var blink := _blink(6.0 if float(o["fuse"]) > 1.2 else 26.0)
-			Art.ellipse(self, mp + Vector2(0, 1), 14.0, 4.0, Color(0, 0, 0, 0.3 * a))
-			Art.circ(self, mp + Vector2(0, -8), 12.0, Color(0.16, 0.16, 0.2, a))
-			Art.rrect(self, Rect2(mp.x - 14.0, mp.y - 8.0, 28.0, 8.0), 4.0, Color(0.22, 0.22, 0.28, a))
-			Art.circ(self, mp + Vector2(0, -15), 4.0, Color(1, 0.2, 0.2, a * (0.4 + 0.6 * blink)))
-			if float(o["arm"]) <= 0.0:
-				Art.circ(self, mp + Vector2(0, -15), 12.0, Color(1, 0.2, 0.2, 0.15 * blink))
+			_mine_draw(o)
 		"snow":
-			var r: float = o["r"]
-			var dir2: int = o["dir"]
-			if float(o["warn"]) > 0.0:
-				var ex := 300.0 if dir2 > 0 else 980.0
-				_bang(Vector2(ex, float(o["y"]) - 70.0), 0.5 + 0.5 * _blink(12.0))
-				_chevron(Vector2(ex + dir2 * 46.0, float(o["y"]) - 70.0), float(dir2), Color(1, 1, 1, 0.8))
-				return
-			var c := Vector2(float(o["x"]), float(o["y"]) - r)
-			Art.circ(self, c, r, Color("dfe9f2"))
-			Art.circ(self, c + Vector2(-r * 0.25, -r * 0.25), r * 0.6, Color("f6fbff"))
-			Art.circ(self, c + Vector2(r * 0.3, r * 0.3), r * 0.3, Color("b6c8da"))
-			var ang := float(o["x"]) / r * float(dir2)
-			Art.circ(self, c + Vector2(cos(ang), sin(ang)) * r * 0.55, 4.0, Color("9fb4c8"))
-			for i in 4:
-				Art.circ(self, c - Vector2(dir2 * (r + 8.0 + i * 12.0), -r * 0.7 + i * 3.0), 6.0 - i, Color(1, 1, 1, 0.35 - i * 0.07))
+			_snow_draw(o)
 		"bolt":
-			var bx: float = o["x"]
-			var by: float = o["y"]
-			if float(o["warn"]) > 0.0:
-				var al := 0.25 + 0.5 * _blink(16.0)
-				Art.ellipse(self, Vector2(bx, by), 28.0, 7.0, Color(1, 0.9, 0.2, al))
-				var yy := 40.0
-				while yy < by:
-					draw_line(Vector2(bx, yy), Vector2(bx, minf(yy + 10.0, by)), Color(1, 0.9, 0.3, al * 0.6), 2.0)
-					yy += 22.0
-				_bang(Vector2(bx, minf(by, 560.0) - 60.0), al + 0.3)
-				return
-			var pts := PackedVector2Array()
-			var y2 := 0.0
-			while y2 < by:
-				pts.append(Vector2(bx + (sin(y2 * 0.9 + float(o["on"]) * 90.0) * 16.0 if y2 > 0.0 else 0.0), y2))
-				y2 += 30.0
-			pts.append(Vector2(bx, by))
-			Art.polyline(self, pts, Color(1, 0.95, 0.4, 0.35), 34.0, true)
-			Art.polyline(self, pts, Color(1, 0.95, 0.6, 0.9), 12.0, true)
-			Art.polyline(self, pts, Color(1, 1, 1), 4.0, true)
-			Art.circ(self, Vector2(bx, by), 30.0, Color(1, 1, 0.6, 0.45))
+			_bolt_draw(o)
 		"foot":
-			var fx: float = o["x"]
-			var fy: float = o["y"]
-			if float(o["warn"]) > 0.0:
-				Art.ellipse(self, Vector2(fx, fy), 70.0, 10.0, Color(1, 0.15, 0.1, 0.2 + 0.35 * _blink(14.0)))
-				_bang(Vector2(fx, minf(fy, 560.0) - 120.0), 0.5 + 0.5 * _blink(12.0))
-				return
-			var fp: float = o["p"]
-			Art.rrect(self, Rect2(fx - 28.0, -300.0, 56.0, fp - 60.0 + 300.0), 14.0, Color("b07a4a"), Color("5a3a22"), 3.0)
-			Art.rrect(self, Rect2(fx - 66.0, fp - 70.0, 132.0, 70.0), 28.0, Color("d49a62"), Color("5a3a22"), 4.0, 8)
-			for q in 4:
-				Art.circ(self, Vector2(fx - 45.0 + q * 30.0, fp - 12.0), 10.0, Color("e8b886"))
+			_foot_draw(o)
 		"wave":
-			var wx: float = o["x"]
-			var wy: float = o["y"]
-			var wdir: int = o["dir"]
-			var wa := clampf(float(o["life"]), 0.0, 1.0)
-			Art.poly(self, PackedVector2Array([Vector2(wx - wdir * 40.0, wy), Vector2(wx + wdir * 16.0, wy),
-				Vector2(wx + wdir * 4.0, wy - 38.0)]), Color(0.85, 0.78, 0.65, 0.7 * wa))
-			Art.ellipse(self, Vector2(wx - wdir * 20.0, wy - 4.0), 30.0, 8.0, Color(0.9, 0.85, 0.75, 0.4 * wa))
+			_shock_draw(o)
 		"fire":
-			var fp0: Vector2 = o["p"]
-			if float(o["warn"]) > 0.0:
-				for q in 4:
-					Art.circ(self, Vector2(fp0.x + sin(t * 9.0 + q * 1.7) * 14.0, fp0.y - fposmod(t * 60.0 + q * 11.0, 24.0)),
-						4.0 + float(q % 2) * 2.0, Color(1, 0.55, 0.2, 0.5 + 0.4 * _blink(14.0)))
-				return
-			var fvv: Vector2 = o["v"]
-			draw_line(fp0 - fvv.normalized() * 36.0, fp0, Color(1, 0.5, 0.15, 0.35), 20.0, true)
-			Art.circ(self, fp0, 22.0, Color(1, 0.5, 0.15, 0.3))
-			Art.circ(self, fp0, 15.0, Color("ff8a2a"))
-			Art.circ(self, fp0, 9.0, Color("ffd04a"))
+			_fire_draw(o)
 		"boom":
-			var f := 1.0 - float(o["t"]) / 0.35
-			var r: float = o["r"]
-			Art.circ(self, o["p"], r * (0.4 + 0.6 * f), Color(1, 0.6, 0.2, 0.5 * (1.0 - f)))
-			Art.arc(self, o["p"], r * (0.5 + 0.7 * f), 0.0, TAU, 24, Color(1, 0.9, 0.6, 1.0 - f), 4.0, true)
+			_boom_draw(o)
 		"meteor":
-			var tg: Vector2 = o["target"]
-			var w: float = o["warn"]
-			var g := clampf(1.0 - w, 0.0, 1.0)
-			if tg.y < 760.0:
-				Art.ellipse(self, tg, 20.0 + 30.0 * g, 6.0 + 4.0 * g, Color(1, 0.15, 0.1, 0.25 + 0.4 * _blink(16.0)))
-			if w > 0.0:
-				_bang(Vector2(tg.x, minf(tg.y, 560.0) - 50.0), 0.5 + 0.5 * _blink(14.0))
-				return
-			var p: Vector2 = o["p"]
-			var d: Vector2 = (o["v"] as Vector2).normalized()
-			draw_line(p - d * 110.0, p, Color(1, 0.5, 0.15, 0.35), 26.0, true)
-			draw_line(p - d * 70.0, p, Color(1, 0.8, 0.3, 0.6), 12.0, true)
-			Art.circ(self, p, 26.0, Color(1, 0.5, 0.15, 0.3))
-			Art.circ(self, p, 20.0, Color("6a4a3a"))
-			Art.circ(self, p + Vector2(-5, -5), 7.0, Color("8a6a50"))
-			Art.circ(self, p + Vector2(7, 4), 4.0, Color("4a3428"))
+			_meteor_draw(o)
 		"ball":
-			var bp: Vector2 = o["p"]
-			var v: Vector2 = o["v"]
-			for i in 4:
-				Art.circ(self, bp - v.normalized() * (18.0 + i * 14.0), 8.0 - i * 1.5, Color(0.8, 0.8, 0.85, 0.3 - i * 0.06))
-			Art.circ(self, bp, float(o["r"]), Color("1e1e26"))
-			Art.circ(self, bp + Vector2(-4, -5), 4.0, Color(1, 1, 1, 0.35))
+			_ball_draw(o)
 		"stal":
-			var sp: Vector2 = o["p"]
-			var ln: float = o["len"]
-			if float(o["warn"]) > 0.0:
-				sp.x += sin(t * 70.0) * 2.0
-			var tri := PackedVector2Array([sp + Vector2(-12, -ln), sp + Vector2(12, -ln), sp])
-			Art.poly(self, tri, P["rock3"])
-			Art.poly(self, PackedVector2Array([sp + Vector2(0, -ln), sp + Vector2(12, -ln), sp]), P["rock1"])
-			if float(o["warn"]) > 0.0:
-				var tg2: Vector2 = o["target"]
-				if tg2.y < 760.0:
-					Art.ellipse(self, tg2, 22.0, 6.0, Color(1, 0.15, 0.1, 0.2 + 0.3 * _blink(16.0)))
+			_stal_draw(o, P)
+
+
+func _mine_draw(o: Dictionary) -> void:
+	var mp: Vector2 = o["p"]
+	var a := 0.6 if float(o["arm"]) > 0.0 else 1.0
+	var blink := _blink(6.0 if float(o["fuse"]) > 1.2 else 26.0)
+	var c := mp + Vector2(0, -10)
+	Art.ellipse(self, mp + Vector2(0, 1), 17.0, 4.0, Color(0, 0, 0, 0.35 * a))
+	for q in 5:
+		var u := Vector2.UP.rotated((q - 2) * 0.72)
+		Art.polyline(self, PackedVector2Array([c, c + u * 18.0]), Color(Hz.INK, a), 7.0)
+		Art.polyline(self, PackedVector2Array([c, c + u * 17.0]), Color(0.6, 0.65, 0.75, a), 3.0)
+		Hz.ocirc(self, c + u * 18.0, 2.5, Color(0.8, 0.84, 0.9, a), 1.5)
+	Hz.ball(self, c, 12.0, Color(0.3, 0.28, 0.4, a), 2.5)
+	Art.rrect(self, Rect2(mp.x - 16.0, mp.y - 6.0, 32.0, 7.0), 3.0, Color(0.42, 0.4, 0.52, a), Color(Hz.INK, a), 2.0)
+	if float(o["arm"]) <= 0.0:
+		Hz.glow(self, c + Vector2(0, -2), 20.0, Color(1, 0.2, 0.2, blink))
+	Art.circ(self, c + Vector2(0, -2), 4.0, Color(1, 0.25, 0.2, a * (0.4 + 0.6 * blink)))
+	Art.circ(self, c + Vector2(-1.2, -3.2), 1.3, Color(1, 1, 1, a * blink))
+
+
+func _snow_draw(o: Dictionary) -> void:
+	var r: float = o["r"]
+	var dir: int = o["dir"]
+	if float(o["warn"]) > 0.0:
+		var ex := 300.0 if dir > 0 else 980.0
+		_bang(Vector2(ex, float(o["y"]) - 70.0), 0.5 + 0.5 * _blink(12.0))
+		_chevron(Vector2(ex + dir * 46.0, float(o["y"]) - 70.0), float(dir), Color(0.9, 0.97, 1.0, 0.9))
+		return
+	var c := Vector2(float(o["x"]), float(o["y"]) - r)
+	for i in 7:   # rastro de neve
+		Art.circ(self, c - Vector2(dir * (r + 6.0 + i * 11.0), -r * 0.75 + absf(sin(t * 14.0 + i)) * 12.0), 7.0 - i * 0.8,
+			Color(1, 1, 1, 0.8 - i * 0.1))
+	var rot := float(o["x"]) / r
+	var pts := PackedVector2Array()
+	for q in 14:
+		var a := rot + q * TAU / 14.0
+		pts.append(c + Vector2(cos(a), sin(a)) * r * (1.0 + 0.07 * sin(q * 5.3)))
+	Hz.opoly(self, pts, Color("a8c4e0"))
+	Art.circ(self, c + Vector2(-r * 0.1, -r * 0.12), r * 0.82, Color("e4f2ff"))
+	Art.circ(self, c + Vector2(-r * 0.28, -r * 0.3), r * 0.42, Color.WHITE)
+	for q in 4:
+		var a := rot + q * 1.7
+		var sp := c + Vector2(cos(a), sin(a)) * r * (0.35 + 0.1 * q)
+		Art.circ(self, sp, r * 0.14, Color("b8d4ee"))
+		Art.circ(self, sp + Vector2(-1, -1.5), r * 0.09, Color("eef8ff"))
+
+
+func _bolt_draw(o: Dictionary) -> void:
+	var bx: float = o["x"]
+	var by: float = o["y"]
+	if float(o["warn"]) > 0.0:
+		var al := 0.35 + 0.65 * _blink(16.0)
+		Art.ellipse(self, Vector2(bx, by), 34.0, 8.0, Color(1, 0.9, 0.2, al * 0.55))
+		for q in 3:
+			var a := t * 7.0 + q * TAU / 3.0
+			Hz.lightning(self, Vector2(bx, by - 3.0), Vector2(bx + cos(a) * 34.0, by - 3.0 + sin(a) * 9.0),
+				floorf(t * 16.0) + q, 1.5, Color(1, 0.9, 0.3, al), 5.0, false)
+		var yy := 50.0 + fposmod(t * 120.0, 30.0)
+		while yy < by - 90.0:
+			Art.fill_rect(self, Rect2(bx - 1.5, yy, 3.0, 12.0), Color(1, 0.9, 0.35, al * 0.6))
+			yy += 30.0
+		_bang(Vector2(bx, minf(by, 560.0) - 60.0), al + 0.2)
+		return
+	var seedv := floorf(float(o["on"]) * 30.0)
+	Hz.hgrad(self, Rect2(bx - 60.0, 0.0, 60.0, by), Color(1, 1, 0.7, 0), Color(1, 1, 0.7, 0.3))
+	Hz.hgrad(self, Rect2(bx, 0.0, 60.0, by), Color(1, 1, 0.7, 0.3), Color(1, 1, 0.7, 0))
+	Hz.lightning(self, Vector2(bx, 20.0), Vector2(bx, by), seedv, 7.0, Color("ffe84a"), 22.0)
+	Hz.glow(self, Vector2(bx, by), 60.0, Color(1, 1, 0.6, 0.95))
+	Art.sparkle(self, Vector2(bx, by), 46.0, Color.WHITE, seedv)
+
+
+## Pé gigante.
+func _foot_draw(o: Dictionary) -> void:
+	var fx: float = o["x"]
+	var fy: float = o["y"]
+	if float(o["warn"]) > 0.0:
+		var g := clampf(1.0 - float(o["warn"]) / 1.2, 0.0, 1.0)
+		Art.ellipse(self, Vector2(fx, fy), 34.0 + 40.0 * g, 6.0 + 6.0 * g, Color(0.1, 0.05, 0.1, 0.3 + 0.35 * g))
+		Art.ellipse(self, Vector2(fx, fy), 70.0, 10.0, Color(1, 0.15, 0.1, 0.2 + 0.3 * _blink(14.0)))
+		_bang(Vector2(fx, minf(fy, 560.0) - 120.0), 0.5 + 0.5 * _blink(12.0))
+		return
+	var fp: float = o["p"]
+	var skin := Color("e0a46c")
+	Hz.tube(self, Rect2(fx - 32.0, -300.0, 64.0, fp - 62.0 + 300.0), skin)
+	for q in 9:   # pelos
+		var py := fp - 90.0 - q * 30.0
+		var sx := fx - 18.0 + fposmod(q * 23.0, 36.0)
+		Art.polyline(self, PackedVector2Array([Vector2(sx, py), Vector2(sx + 5.0, py - 7.0), Vector2(sx + 4.0, py - 12.0)]),
+			Color("5a3a22"), 2.0)
+	Art.rrect(self, Rect2(fx - 40.0, fp - 86.0, 80.0, 24.0), 8.0, Color("7a4a9a"), Hz.INK, 3.0)
+	Art.rrect(self, Rect2(fx - 68.0, fp - 66.0, 136.0, 62.0), 28.0, skin, Hz.INK, 4.0, 8)
+	Art.rrect(self, Rect2(fx - 50.0, fp - 58.0, 90.0, 14.0), 7.0, skin.lightened(0.22))
+	for q in 4:
+		var tx := fx - 48.0 + q * 32.0
+		Hz.ocirc(self, Vector2(tx, fp - 16.0), 18.0 - absf(q - 1.0) * 1.5, skin.lightened(0.08))
+		Art.rrect(self, Rect2(tx - 8.0, fp - 14.0, 16.0, 13.0), 6.0, Color("ffd8c8"), Hz.INK, 2.0)
+
+
+## Onda de choque no chão.
+func _shock_draw(o: Dictionary) -> void:
+	var wx: float = o["x"]
+	var wy: float = o["y"]
+	var wdir: int = o["dir"]
+	var wa := clampf(float(o["life"]), 0.0, 1.0)
+	for i in 4:
+		Art.circ(self, Vector2(wx - wdir * (14.0 + i * 17.0), wy - 9.0 + i), 13.0 - i * 2.0, Color(0.92, 0.86, 0.76, wa * (0.8 - i * 0.16)))
+	for i in 3:
+		var bx := wx - wdir * i * 17.0
+		Hz.opoly(self, PackedVector2Array([Vector2(bx - 12.0, wy), Vector2(bx + wdir * 4.0, wy - 40.0 + i * 11.0), Vector2(bx + 12.0, wy)]),
+			Color(0.62, 0.5, 0.4, wa), 2.5)
+	for i in 4:
+		var k := fposmod(t * 3.0 + i * 0.25, 1.0)
+		Art.circ(self, Vector2(wx + wdir * (k * 20.0 - 10.0), wy - 20.0 - sin(k * PI) * 26.0 - i * 3.0), 3.5, Color(0.5, 0.4, 0.32, wa))
+
+
+func _fire_draw(o: Dictionary) -> void:
+	var p: Vector2 = o["p"]
+	if float(o["warn"]) > 0.0:
+		Hz.glow(self, p, 30.0, Color(1, 0.6, 0.15, 0.6 + 0.4 * _blink(14.0)))
+		for q in 5:
+			var k := fposmod(t * 2.2 + q * 0.2, 1.0)
+			Hz.ocirc(self, Vector2(p.x + sin(q * 2.4) * 16.0, p.y - k * 26.0), 6.0 * (1.0 - k) + 2.0, Color("ff9a2a"), 1.5)
+		return
+	var v: Vector2 = o["v"]
+	var back := -v.normalized() if v.length() > 1.0 else Vector2.DOWN
+	Hz.glow(self, p, 34.0, Color(1, 0.5, 0.1, 0.8))
+	Hz.flame(self, p, back, 15.0, 52.0, t + p.x * 0.01)
+	Hz.ocirc(self, p, 12.0, Color("ff8a2a"), 2.0)
+	Art.circ(self, p - back * 2.0, 8.0, Color("ffd04a"))
+	Art.circ(self, p - back * 4.0, 4.0, Color("fffbe0"))
+
+
+func _boom_draw(o: Dictionary) -> void:
+	var f := clampf(1.0 - float(o["t"]) / 0.35, 0.0, 1.0)
+	var p: Vector2 = o["p"]
+	var r: float = o["r"]
+	var al := 1.0 - f
+	if al <= 0.02:
+		return
+	Hz.glow(self, p, r * (0.9 + 0.7 * f), Color(1, 0.6, 0.15, al))
+	var burst := PackedVector2Array()
+	for q in 18:
+		var a := q * TAU / 18.0 + r
+		var rr := r * (0.4 + 0.65 * f) * (1.0 if q % 2 == 0 else 0.55)
+		burst.append(p + Vector2(cos(a), sin(a)) * rr)
+	Art.poly(self, burst, Color(1, 0.55, 0.1, al))
+	Art.circ(self, p, r * (0.36 + 0.2 * f), Color(1, 0.85, 0.3, al))
+	Art.circ(self, p, r * 0.22 * al, Color(1, 1, 0.9, al))
+	Art.arc(self, p, r * (0.5 + 0.8 * f), 0.0, TAU, 28, Color(1, 0.95, 0.7, al), 5.0 * al + 1.0)
+	for q in 8:
+		var a := q * TAU / 8.0 + 0.4
+		var u := Vector2(cos(a), sin(a))
+		var d0 := r * (0.5 + 0.9 * f)
+		var drop := Vector2(0, f * f * 24.0)
+		Art.polyline(self, PackedVector2Array([p + u * d0 + drop, p + u * (d0 + 13.0 * al) + drop]), Color(1, 0.9, 0.4, al), 3.0)
+
+
+func _meteor_draw(o: Dictionary) -> void:
+	var tg: Vector2 = o["target"]
+	var w: float = o["warn"]
+	var g := clampf(1.0 - w, 0.0, 1.0)
+	if tg.y < 760.0:
+		var al := 0.35 + 0.65 * _blink(16.0)
+		Art.ellipse(self, tg, 20.0 + 30.0 * g, 6.0 + 4.0 * g, Color(1, 0.15, 0.1, 0.45 * al))
+		for q in 4:
+			var a := q * PI / 2.0 + t * 3.0
+			var u := Vector2(cos(a), sin(a) * 0.28)
+			Art.polyline(self, PackedVector2Array([tg + u * 36.0, tg + u * 58.0]), Color(1, 0.35, 0.2, al), 4.0)
+	if w > 0.0:
+		_bang(Vector2(tg.x, minf(tg.y, 560.0) - 50.0), 0.5 + 0.5 * _blink(14.0))
+		return
+	var p: Vector2 = o["p"]
+	var d: Vector2 = (o["v"] as Vector2).normalized()
+	Hz.beam(self, p, p - d * 150.0, 22.0, 3.0, Color(1, 0.45, 0.1), Color(1, 0.8, 0.3, 0.6))
+	Hz.glow(self, p, 42.0, Color(1, 0.5, 0.1, 0.8))
+	Hz.flame(self, p, -d, 24.0, 74.0, t)
+	Hz.boulder(self, p, 20.0, t * 5.0, Color("8a5a48"))
+	Art.arc(self, p, 23.0, d.angle() - 1.1, d.angle() + 1.1, 12, Color("ffd04a"), 4.0)
+
+
+## Bala de canhão.
+func _ball_draw(o: Dictionary) -> void:
+	var p: Vector2 = o["p"]
+	var u: Vector2 = (o["v"] as Vector2).normalized()
+	var r: float = o["r"]
+	for i in 6:
+		Art.circ(self, p - u * (r + 6.0 + i * 13.0) + Vector2(0, sin(t * 17.0 + i) * 4.0), 10.0 - i * 1.2,
+			Color(0.85, 0.83, 0.88, 0.6 - i * 0.09))
+	for sd: float in [-1.0, 1.0]:
+		Art.polyline(self, PackedVector2Array([p + Vector2(0, sd * r), p - u * 52.0 + Vector2(0, sd * r)]), Color(1, 1, 1, 0.5), 2.5)
+	Hz.ball(self, p, r, Color("4a4462"))
+	Art.arc(self, p, r * 0.66, 0.2, 2.2, 10, Color(0.7, 0.72, 0.9, 0.5), 2.5)
+
+
+## Estalactite caindo.
+func _stal_draw(o: Dictionary, P: Dictionary) -> void:
+	var sp: Vector2 = o["p"]
+	var ln: float = o["len"]
+	var warn := float(o["warn"]) > 0.0
+	if warn:
+		sp.x += sin(t * 70.0) * 2.0
+	var top := sp.y - ln
+	var shape := PackedVector2Array([Vector2(sp.x - 14.0, top), Vector2(sp.x + 14.0, top), Vector2(sp.x + 8.0, top + ln * 0.36),
+		Vector2(sp.x + 6.0, top + ln * 0.6), sp, Vector2(sp.x - 5.0, top + ln * 0.62), Vector2(sp.x - 10.0, top + ln * 0.3)])
+	Hz.opoly(self, shape, P["rock3"])
+	Art.poly(self, PackedVector2Array([Vector2(sp.x + 2.0, top + 2.0), Vector2(sp.x + 12.0, top + 2.0),
+		Vector2(sp.x + 6.0, top + ln * 0.4), sp]), P["rock1"])
+	Art.polyline(self, PackedVector2Array([Vector2(sp.x - 8.0, top + 4.0), Vector2(sp.x - 5.0, top + ln * 0.34),
+		Vector2(sp.x - 2.0, top + ln * 0.66)]), Color(1, 1, 1, 0.65), 2.5)
+	if warn:
+		for q in 3:
+			var k := fposmod(t * 2.0 + q * 0.33, 1.0)
+			Art.circ(self, Vector2(sp.x - 10.0 + q * 10.0, top + 6.0 + k * 46.0), 2.5, Color(0.8, 0.75, 0.7, 1.0 - k))
+		var tg: Vector2 = o["target"]
+		if tg.y < 760.0:
+			Art.ellipse(self, tg, 22.0, 6.0, Color(1, 0.15, 0.1, 0.2 + 0.35 * _blink(16.0)))
+	else:
+		for sd: float in [-8.0, 8.0]:
+			Art.polyline(self, PackedVector2Array([Vector2(sp.x + sd, top - 4.0), Vector2(sp.x + sd, top - 36.0)]),
+				Color(1, 1, 1, 0.45), 2.5)

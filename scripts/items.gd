@@ -5,6 +5,7 @@ extends Node2D
 const Art := preload("res://scripts/art.gd")
 const ProjScript := preload("res://scripts/projectile.gd")
 const Chars := preload("res://scripts/characters.gd")
+const ItemArt := preload("res://scripts/item_art.gd")
 
 const MAX_ITEMS := 2
 const LIFE := 14.0
@@ -151,7 +152,7 @@ func use(id: String, f: Node) -> void:
 			p.life = 14.0
 			p.aoe = 70.0
 			p.col = col
-			p.data = {"type": "proj", "dmg": 14.0, "base": 280.0, "scale": 3.4, "angle": 60.0}
+			p.data = {"type": "proj", "dmg": 14.0, "base": 280.0, "scale": 3.4, "angle": 60.0, "item": true}
 			f.get_parent().add_child(p)
 			Sfx.play("i_mina", 0.8)
 		"heal":
@@ -210,95 +211,21 @@ func _draw() -> void:
 		if left < 3.0 and int(age * 8.0) % 2 == 0:
 			continue   # pisca antes de sumir
 		var bob := sin(age * 4.0) * 3.0
-		var c := Vector2(it["x"], it["y"] - 18.0 + bob)
-		Art.ellipse(self, Vector2(it["x"], it["y"]), 14.0, 4.0, Color(0, 0, 0, 0.25))
-		Art.circ(self, c, 24.0 + sin(age * 5.0) * 2.0, Color(col, 0.18))
-		draw_icon(self, id, c, col, age)
+		var c := Vector2(it["x"], it["y"] - 23.0 + bob)
+		Art.ellipse(self, Vector2(it["x"], it["y"]), 17.0 - bob, 4.5, Color(0, 0, 0, 0.28))
+		var glow := sin(age * 5.0) * 1.5
+		Art.circ(self, c, 27.0 + glow, Color(col, 0.13))
+		Art.circ(self, c, 21.0 + glow, Color(1, 1, 1, 0.16))
+		draw_icon(self, id, c, col, age, 1.25)
 		if _someone_near(c):
-			var by := c.y - 34.0 - absf(sin(age * 6.0)) * 4.0
+			var by := c.y - 40.0 - absf(sin(age * 6.0)) * 4.0
 			Art.circ(self, Vector2(c.x, by), 11.0, Art.INK)
 			Art.circ(self, Vector2(c.x, by), 9.5, Color.WHITE)
 			draw_string(Art.font(), Vector2(c.x - 5.0, by + 5.5), "X", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Art.INK)
 
 
-static func draw_icon(ci: CanvasItem, id: String, c: Vector2, col: Color, age: float) -> void:
-	var ink := Art.INK
-	match id:
-		"spikeball":
-			for k in 10:
-				var a := k * TAU / 10.0 + age * 1.5
-				var d := Vector2(cos(a), sin(a))
-				Art.poly(ci, PackedVector2Array([c + d.rotated(0.2) * 9.0, c + d * 19.0, c + d.rotated(-0.2) * 9.0]), ink)
-			Art.circ(ci, c, 11.0, ink)
-			Art.circ(ci, c, 9.5, col)
-			Art.circ(ci, c + Vector2(-3, -3), 3.0, Color(1, 1, 1, 0.7))
-		"bomb":
-			Art.circ(ci, c + Vector2(0, 2), 13.0, ink)
-			Art.circ(ci, c + Vector2(0, 2), 11.5, Color("39363f"))
-			Art.circ(ci, c + Vector2(-4, -2), 3.0, Color(1, 1, 1, 0.5))
-			ci.draw_line(c + Vector2(4, -9), c + Vector2(9, -16), ink, 3.0)
-			Art.circ(ci, c + Vector2(9, -16), 3.0 + sin(age * 20.0), Color("ffd23f"))
-		"mine":
-			for k in 8:
-				var a := k * TAU / 8.0
-				ci.draw_line(c + Vector2(cos(a), sin(a)) * 9.0, c + Vector2(cos(a), sin(a)) * 15.0, ink, 3.0)
-			Art.circ(ci, c, 11.0, ink)
-			Art.circ(ci, c, 9.5, col)
-			Art.circ(ci, c, 4.0, Color(1.0, 0.25, 0.3) if int(age * 4.0) % 2 == 0 else Color(0.2, 0.1, 0.2))
-		"heal":
-			Art.circ(ci, c + Vector2(0, 2), 13.0, ink)
-			Art.circ(ci, c + Vector2(0, 2), 11.5, col)
-			Art.circ(ci, c + Vector2(-4, -2), 3.0, Color(1, 1, 1, 0.5))
-			ci.draw_line(c + Vector2(0, -9), c + Vector2(3, -17), ink, 3.0)
-			Art.ellipse(ci, c + Vector2(7, -13), 6.0, 3.0, Color("49c46a"))
-		"star":
-			var pts := PackedVector2Array()
-			for q in 10:
-				var an := -PI / 2.0 + q * PI / 5.0 + sin(age * 3.0) * 0.15
-				pts.append(c + Vector2(cos(an), sin(an)) * (17.0 if q % 2 == 0 else 7.5))
-			Art.poly(ci, pts, ink)
-			var pts2 := PackedVector2Array()
-			for q in 10:
-				var an2 := -PI / 2.0 + q * PI / 5.0 + sin(age * 3.0) * 0.15
-				pts2.append(c + Vector2(cos(an2), sin(an2)) * (14.0 if q % 2 == 0 else 6.0))
-			Art.poly(ci, pts2, col)
-		"speed":
-			Art.poly(ci, PackedVector2Array([c + Vector2(-4, -16), c + Vector2(-14, 4), c + Vector2(-2, 2),
-				c + Vector2(-8, 17), c + Vector2(14, -5), c + Vector2(2, -3), c + Vector2(8, -16)]), ink)
-			Art.poly(ci, PackedVector2Array([c + Vector2(-3, -13), c + Vector2(-10, 3), c + Vector2(1, 1),
-				c + Vector2(-5, 13), c + Vector2(10, -4), c + Vector2(0, -5), c + Vector2(5, -13)]), col)
-		"power":
-			Art.circ(ci, c, 15.0, ink)
-			Art.circ(ci, c, 13.5, col)
-			for k in 3:
-				Art.circ(ci, c + Vector2(-6 + k * 6, -5), 4.0, col.lightened(0.3))
-			ci.draw_line(c + Vector2(-8, 6), c + Vector2(8, 6), ink, 2.0)
-		"mana":
-			var d := PackedVector2Array([c + Vector2(0, -18), c + Vector2(12, 0), c + Vector2(0, 18), c + Vector2(-12, 0)])
-			Art.poly(ci, d, ink)
-			Art.poly(ci, PackedVector2Array([c + Vector2(0, -14), c + Vector2(9, 0), c + Vector2(0, 14), c + Vector2(-9, 0)]), col)
-			Art.poly(ci, PackedVector2Array([c + Vector2(0, -14), c + Vector2(-9, 0), c + Vector2(0, 0)]), col.lightened(0.4))
-		"bubble":
-			Art.circ(ci, c, 17.0, ink)
-			Art.circ(ci, c, 15.5, Color(col, 0.55))
-			Art.circ(ci, c + Vector2(-6, -6), 4.0, Color(1, 1, 1, 0.8))
-		"orb":
-			# orbe de vidro pegando fogo azul
-			Art.circ(ci, c, 30.0 + sin(age * 6.0) * 2.0, Color(0.25, 0.6, 1.0, 0.16))
-			for k in 7:   # línguas de fogo azul subindo ao redor do orbe
-				var ph := age * 7.0 + k * 1.9
-				var bx := (k - 3.0) * 4.6
-				var h := 14.0 + 7.0 * sin(ph) + (3.0 - absf(k - 3.0)) * 3.0
-				var base := c + Vector2(bx, -6.0 + absf(k - 3.0) * 3.0)
-				var tip := base + Vector2(sin(ph * 0.8) * 4.0, -h)
-				Art.poly(ci, PackedVector2Array([base + Vector2(-4.5, 0), tip, base + Vector2(4.5, 0)]), Color(0.2, 0.5, 1.0, 0.85))
-				Art.poly(ci, PackedVector2Array([base + Vector2(-2.4, 0), base + (tip - base) * 0.72, base + Vector2(2.4, 0)]), Color(0.65, 0.9, 1.0, 0.9))
-			Art.circ(ci, c, 14.5, ink)
-			Art.circ(ci, c, 13.0, Color(0.55, 0.82, 1.0, 0.75))                 # vidro
-			Art.circ(ci, c + Vector2(0, 1.5), 8.0 + sin(age * 9.0), Color(0.15, 0.4, 1.0, 0.9))   # chama dentro
-			Art.circ(ci, c + Vector2(0, 2.5), 4.5, Color(0.85, 0.97, 1.0))
-			ci.draw_arc(c, 10.5, PI * 1.05, PI * 1.55, 8, Color(1, 1, 1, 0.9), 2.5, true)   # brilho do vidro
-			Art.circ(ci, c + Vector2(-5.5, -6.0), 2.2, Color(1, 1, 1, 0.95))
+static func draw_icon(ci: CanvasItem, id: String, c: Vector2, _col: Color, age: float, s := 1.0) -> void:
+	ItemArt.draw(ci, id, c, age, s)
 
 
 ## Item no chão ao alcance do lutador (ou -1).
