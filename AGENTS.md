@@ -54,6 +54,7 @@ scripts/
   item_art.gd     Desenho dos itens (no chão, na mão e arremessados).
   stage.gd        Mapa em jogo: colisões (StaticBody2D), plataformas móveis/desmoronáveis,
                   perigos (serra, lava, laser, vento, trem, prensa, pêndulo, gêiser, minas, tornado, raio, maré, bumper, gelo/gravidade via Art.fric/Art.grav, farol, paredes, portal, mola, ácido, pé gigante, órbitas…) e desenho do cenário.
+  hzart.gd        Pincéis visuais dos perigos (contorno, volume, brilho, líquidos, feixes, raios, chamas); o desenho de cada perigo fica no fim de stage.gd.
   stages.gd       DADOS dos 39 mapas e das paletas (chão, plataformas, spawns, perigos) + gerador do mapa procedural (_gen, regenerate).
   backdrop.gd     Fundo animado (céu, estrelas, lua, aurora, nuvens, colinas, ilhas distantes).
   fxlayer.gd      Partículas e screen shake (hit, bloqueio, poeira, KO, respawn).
